@@ -25,11 +25,24 @@ export const update = (uid, n, id, data) =>
 
 export const remove = (uid, n, id) => deleteDoc(doc(db, 'users', uid, n, id));
 
+// دفعات محدودة بالعدد والحجم (حد طلب Firestore نحو 10MB).
 export async function importMany(uid, rows) {
-  for (let i = 0; i < rows.length; i += 400) {
-    const b = writeBatch(db);
-    rows.slice(i, i + 400).forEach((r) =>
-      b.set(doc(col(uid, r.ent)), { ...r.data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-    await b.commit();
+  let b = writeBatch(db);
+  let count = 0;
+  let size = 0;
+  let saved = 0;
+  const flush = async () => {
+    try { await b.commit(); } catch (e) {
+      if (!saved) throw e;
+      throw Object.assign(new Error('partial'), { userMessage: `استيراد جزئي: حُفظ ${saved} من ${rows.length}` });
+    }
+    saved += count; b = writeBatch(db); count = 0; size = 0;
+  };
+  for (const r of rows) {
+    const s = new Blob([JSON.stringify(r.data)]).size;
+    if (count && (count >= 400 || size + s > 5e6)) await flush();
+    b.set(doc(col(uid, r.ent)), { ...r.data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    count++; size += s;
   }
+  if (count) await flush();
 }

@@ -65,13 +65,18 @@ export function openModal(title, content, { wide = false, onClose } = {}) {
     if (closed) return;
     closed = true;
     document.removeEventListener('keydown', onKey);
-    document.body.classList.remove('lock');
     back.classList.add('closing');
+    if (!document.querySelector('.modal-back:not(.closing)')) document.body.classList.remove('lock');
     setTimeout(() => back.remove(), 180);
     if (prev && prev.focus) prev.focus();
     if (onClose) onClose();
   };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  // Escape يغلق النافذة العليا فقط.
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    const stack = document.querySelectorAll('.modal-back:not(.closing)');
+    if (stack[stack.length - 1] === back) close();
+  };
   const box = h('div', { class: 'modal' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div', { class: 'modal-head' },
       h('h2', { text: title }),

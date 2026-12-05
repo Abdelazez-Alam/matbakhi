@@ -1,6 +1,6 @@
 // نقطة واحدة لاستيراد Firebase (الإصدار مثبّت هنا فقط).
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   initializeFirestore,
   persistentLocalCache,
@@ -14,7 +14,7 @@ let auth = null;
 let db = null;
 if (configured) {
   const app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
+  auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
   db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });

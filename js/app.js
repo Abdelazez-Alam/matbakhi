@@ -35,23 +35,35 @@ addEventListener('offline', syncOffline);
 syncOffline();
 
 /* ---------- واجهة البيانات للشاشات ---------- */
-const settle = (p) => (navigator.onLine ? p : (p.catch(() => {}), Promise.resolve()));
+// true = أكده الخادم، false = ما زال معلقًا (أي فشل لاحق يظهر كتنبيه)
+const settle = (p) => {
+  let late = false;
+  const guarded = p.then(() => true, (e) => { if (!late) throw e; toast(errMsg(e), 'error'); return false; });
+  const timeout = new Promise((r) => setTimeout(() => { late = true; r(false); }, navigator.onLine ? 4000 : 0));
+  return Promise.race([guarded, timeout]);
+};
 const api = {
   items: (n) => state.data[n],
   error: (n) => state.err[n] || null,
   email: () => (state.user && state.user.email) || '',
   async save(ent, id, data) {
     const uid = state.user.uid;
-    await settle(id ? store.update(uid, ent, id, data) : store.create(uid, ent, data));
-    toast(navigator.onLine ? 'تم الحفظ ✅' : 'سيُحفظ عند عودة الاتصال', 'ok');
+    const done = await settle(id ? store.update(uid, ent, id, data) : store.create(uid, ent, data));
+    toast(done ? 'تم الحفظ ✅' : 'محفوظ محليًا، بانتظار المزامنة', 'ok');
   },
   async patch(ent, id, partial) {
     try { await settle(store.update(state.user.uid, ent, id, partial)); } catch (e) { toast(errMsg(e), 'error'); }
   },
   async remove(ent, id) {
-    try { await settle(store.remove(state.user.uid, ent, id)); toast('تم الحذف', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
+    try {
+      const done = await settle(store.remove(state.user.uid, ent, id));
+      toast(done ? 'تم الحذف' : 'حُذف محليًا، بانتظار المزامنة', 'ok');
+    } catch (e) { toast(errMsg(e), 'error'); }
   },
-  importMany: (rows) => store.importMany(state.user.uid, rows),
+  importMany: (rows) => {
+    if (!navigator.onLine) return Promise.reject(Object.assign(new Error('offline'), { userMessage: 'الاستيراد يتطلب اتصالًا بالإنترنت' }));
+    return store.importMany(state.user.uid, rows);
+  },
   logout: () => signOut(auth),
 };
 
@@ -128,7 +140,7 @@ function authView() {
       if (register) await createUserWithEmailAndPassword(auth, em, pass.value);
       else await signInWithEmailAndPassword(auth, em, pass.value);
     } catch (ex) {
-      err.textContent = (AUTH_ERR[ex && ex.code] || 'تعذر إكمال العملية') + ` [${ex && ex.code}]`;
+      err.textContent = AUTH_ERR[ex && ex.code] || 'تعذر إكمال العملية';
       submit.disabled = false; submit.classList.remove('busy');
     }
   });

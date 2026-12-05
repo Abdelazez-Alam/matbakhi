@@ -128,7 +128,7 @@ function buildCard(ent, it, api, i) {
   c.style.setProperty('--i', Math.min(i, 14));
   const open = () => (ent === 'recipes' ? openRecipe(it, api) : openEditor(ent, it, (d) => api.save(ent, it.id, d)));
   c.addEventListener('click', open);
-  c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  c.addEventListener('keydown', (e) => { if (e.target !== c) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
 
   if (ent === 'recipes') {
@@ -251,6 +251,9 @@ export function settingsView(api) {
   const exportBtn = h('button', {
     type: 'button', class: 'btn primary', text: '⬇️ تصدير نسخة احتياطية (JSON)',
     onclick: () => {
+      const names = Object.keys(ENT);
+      if (!navigator.onLine || names.some((n) => api.items(n) === null || api.error(n))) { toast('التصدير يتطلب اتصالًا واكتمال تحميل البيانات', 'error'); return; }
+      if (names.some((n) => api.items(n).length >= 500)) toast('تنبيه: النسخة تشمل أحدث 500 عنصر فقط من كل قسم', 'error');
       const out = { app: 'matbakhi', version: 1, exportedAt: new Date().toISOString() };
       for (const ent of Object.keys(ENT)) {
         out[ent] = (api.items(ent) || []).map((it) => { const o = {}; ENT[ent].fields.forEach((f) => { o[f.k] = it[f.k]; }); return o; });
@@ -265,7 +268,7 @@ export function settingsView(api) {
       const fl = e.target.files && e.target.files[0];
       e.target.value = '';
       if (!fl) return;
-      if (fl.size > 4 * 1024 * 1024) { toast('الملف كبير جدًا (الحد 4MB)', 'error'); return; }
+      if (fl.size > 50 * 1024 * 1024) { toast('الملف كبير جدًا (الحد 50MB)', 'error'); return; }
       try {
         const j = JSON.parse(await fl.text());
         const rows = []; let skipped = 0;
@@ -276,7 +279,7 @@ export function settingsView(api) {
           }
         }
         if (!rows.length) { toast('لا توجد بيانات صالحة في الملف', 'error'); return; }
-        if (rows.length > 400) { toast('الحد الأقصى 400 عنصر لكل استيراد', 'error'); return; }
+        if (rows.length > 1500) { toast('الحد الأقصى 1500 عنصر لكل استيراد', 'error'); return; }
         if (!(await confirmBox(`سيتم إضافة ${rows.length} عنصرًا${skipped ? ` (تجاهل ${skipped} غير صالح)` : ''} إلى بياناتك. متابعة؟`, { okText: 'استيراد' }))) return;
         await api.importMany(rows);
         toast('تم الاستيراد ✅', 'ok');
