@@ -6,7 +6,7 @@ service cloud.firestore {
     function isOwner(uid) {
       return request.auth != null
         && request.auth.uid == uid;
-        // && request.auth.token.email == 'YOUR_EMAIL@example.com'
+        // && request.auth.token.email == 'abdelazez.alam@gmail.com'
     }
     function str(v, mn, mx) { return v is string && v.size() >= mn && v.size() <= mx; }
     function dateStr(v) { return v is string && v.matches('^(\\d{4}-\\d{2}-\\d{2})?$'); }
