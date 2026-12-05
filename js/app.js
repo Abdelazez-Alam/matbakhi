@@ -128,7 +128,7 @@ function authView() {
       if (register) await createUserWithEmailAndPassword(auth, em, pass.value);
       else await signInWithEmailAndPassword(auth, em, pass.value);
     } catch (ex) {
-      err.textContent = AUTH_ERR[ex && ex.code] || 'تعذر إكمال العملية';
+      err.textContent = (AUTH_ERR[ex && ex.code] || 'تعذر إكمال العملية') + ` [${ex && ex.code}]`;
       submit.disabled = false; submit.classList.remove('busy');
     }
   });
