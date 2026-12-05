@@ -8,7 +8,7 @@
 3. **Build > Firestore Database** ← Create database (Production mode) ← انسخ محتوى `firestore.rules` في تبويب **Rules** ثم Publish.
 4. **Project settings > Your apps > Web (`</>`)** ← انسخ القيم إلى `js/firebase-config.js`.
 5. **Authentication > Settings > Authorized domains** ← أضف `USERNAME.github.io`.
-6. (موصى به) في Google Cloud Console ← APIs & Services ← Credentials ← قيّد مفتاح الـ API بـ **HTTP referrers**: `https://USERNAME.github.io/*`.
+6. (موصى به) في Google Cloud Console ← APIs & Services ← Credentials ← قيّد مفتاح الـ API بـ **HTTP referrers**: `https://USERNAME.github.io/*` و`https://PROJECT_ID.firebaseapp.com/*` (صفحة إعادة تعيين كلمة المرور).
 7. أنشئ حسابك من التطبيق، ثم **اقفل التطبيق على بريدك**: في `firestore.rules` أزل التعليق عن سطر `request.auth.token.email == '...'` وضع بريدك، وانشر القواعد.
 
 ## 2) النشر على GitHub Pages
