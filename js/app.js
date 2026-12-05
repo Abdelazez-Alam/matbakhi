@@ -2,7 +2,7 @@ import {
   configured, auth, onAuthStateChanged, signInWithEmailAndPassword,
   createUserWithEmailAndPassword, sendPasswordResetEmail, signOut,
 } from './firebase.js';
-import { $, h, clear, toast, errMsg } from './utils.js';
+import { $, h, clear, toast, errMsg, closeModals } from './utils.js';
 import * as store from './store.js';
 import { dashboardView, listView, settingsView } from './views.js';
 
@@ -186,7 +186,7 @@ function route() {
   current.refresh();
   scrollTo(0, 0);
 }
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => { closeModals(); route(); });
 
 function start(user) {
   state.user = user;
@@ -200,6 +200,7 @@ function start(user) {
 }
 
 function stop() {
+  closeModals();
   if (state.unsub) state.unsub();
   state.unsub = null; state.user = null; current = null; main = null;
   state.data = { recipes: null, inventory: null, tools: null };

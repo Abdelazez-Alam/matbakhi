@@ -45,7 +45,8 @@ a{color:inherit;text-decoration:none}
 /* عناصر */
 input,select,textarea{width:100%;padding:.65rem .85rem;border-radius:12px;border:1px solid var(--card-b);background:var(--card);transition:.2s}
 input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(255,122,61,.25);outline:0}
-select option{color:#222}
+select{cursor:pointer;-webkit-appearance:none;appearance:none;padding-left:2.4rem;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:1rem 55%,calc(1rem + 5px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+select option{background-color:var(--bg2);color:var(--text)}
 input[type=checkbox]{width:1.2rem;height:1.2rem;accent-color:var(--primary)}
 input[type=file]{padding:.5rem}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;border:0;cursor:pointer;padding:.65rem 1.1rem;border-radius:12px;font-weight:700;transition:transform .2s,box-shadow .2s,opacity .2s}

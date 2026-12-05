@@ -57,6 +57,9 @@ export function errMsg(err) {
   return err && err.userMessage ? err.userMessage : 'حدث خطأ غير متوقع';
 }
 
+const modals = new Set();
+export const closeModals = () => [...modals].reverse().forEach((c) => c());
+
 export function openModal(title, content, { wide = false, onClose } = {}) {
   const prev = document.activeElement;
   const back = h('div', { class: 'modal-back' });
@@ -64,6 +67,7 @@ export function openModal(title, content, { wide = false, onClose } = {}) {
   const close = () => {
     if (closed) return;
     closed = true;
+    modals.delete(close);
     document.removeEventListener('keydown', onKey);
     back.classList.add('closing');
     if (!document.querySelector('.modal-back:not(.closing)')) document.body.classList.remove('lock');
@@ -87,7 +91,9 @@ export function openModal(title, content, { wide = false, onClose } = {}) {
   document.body.append(back);
   document.body.classList.add('lock');
   document.addEventListener('keydown', onKey);
-  const f = box.querySelector('input,select,textarea,button.primary');
+  modals.add(close);
+  // في تأكيد الحذف يذهب التركيز إلى «إلغاء».
+  const f = box.querySelector('input,select,textarea,button.primary') || box.querySelector('.modal-body button');
   if (f) f.focus();
   return { close };
 }
@@ -115,7 +121,10 @@ export async function compressImage(file) {
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(bmp.width * r));
     c.height = Math.max(1, Math.round(bmp.height * r));
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; // JPEG بلا شفافية: خلفية بيضاء بدل السوداء
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
     const url = c.toDataURL('image/jpeg', q);
     if (url.length <= IMG_MAX) { if (bmp.close) bmp.close(); return url; }
     max *= 0.8;
