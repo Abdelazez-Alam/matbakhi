@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // المالك فقط. لقفل التطبيق على بريدك وحده أزل التعليق من السطر الإضافي:
+    function isOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid;
+        // && request.auth.token.email == 'YOUR_EMAIL@example.com'
+    }
+    function str(v, mn, mx) { return v is string && v.size() >= mn && v.size() <= mx; }
+    function dateStr(v) { return v is string && v.matches('^(\\d{4}-\\d{2}-\\d{2})?$'); }
+    function stamps(d) {
+      return d.updatedAt == request.time
+        && (request.method == 'create' ? d.createdAt == request.time
+                                       : d.createdAt == resource.data.createdAt);
+    }
+
+    function validRecipe(d) {
+      return d.keys().hasOnly(['title','category','servings','prepMin','cookMin','ingredients','steps','notes','favorite','image','createdAt','updatedAt'])
+        && d.keys().hasAll(['title','category','servings','prepMin','cookMin','ingredients','steps','notes','favorite','image','createdAt','updatedAt'])
+        && str(d.title, 1, 100) && str(d.category, 1, 40)
+        && d.servings is int && d.servings >= 1 && d.servings <= 100
+        && d.prepMin is int && d.prepMin >= 0 && d.prepMin <= 1440
+        && d.cookMin is int && d.cookMin >= 0 && d.cookMin <= 1440
+        && d.ingredients is list && d.ingredients.size() <= 50
+        && str(d.steps, 0, 5000) && str(d.notes, 0, 2000)
+        && d.favorite is bool && str(d.image, 0, 150000)
+        && stamps(d);
+    }
+    function validStock(d) {
+      return d.keys().hasOnly(['name','category','qty','unit','minQty','expiry','location','notes','createdAt','updatedAt'])
+        && d.keys().hasAll(['name','category','qty','unit','minQty','expiry','location','notes','createdAt','updatedAt'])
+        && str(d.name, 1, 100) && str(d.category, 1, 40) && str(d.unit, 1, 20)
+        && d.qty is number && d.qty >= 0 && d.qty <= 1000000
+        && d.minQty is number && d.minQty >= 0 && d.minQty <= 1000000
+        && dateStr(d.expiry) && str(d.location, 0, 60) && str(d.notes, 0, 500)
+        && stamps(d);
+    }
+    function validTool(d) {
+      return d.keys().hasOnly(['name','category','status','qty','location','purchaseDate','notes','createdAt','updatedAt'])
+        && d.keys().hasAll(['name','category','status','qty','location','purchaseDate','notes','createdAt','updatedAt'])
+        && str(d.name, 1, 100) && str(d.category, 1, 40) && str(d.status, 1, 20)
+        && d.qty is int && d.qty >= 0 && d.qty <= 1000
+        && str(d.location, 0, 60) && dateStr(d.purchaseDate) && str(d.notes, 0, 500)
+        && stamps(d);
+    }
+
+    match /users/{uid}/recipes/{id} {
+      allow read:   if isOwner(uid);
+      allow create: if isOwner(uid) && validRecipe(request.resource.data);
+      allow update: if isOwner(uid) && validRecipe(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+    match /users/{uid}/inventory/{id} {
+      allow read:   if isOwner(uid);
+      allow create: if isOwner(uid) && validStock(request.resource.data);
+      allow update: if isOwner(uid) && validStock(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+    match /users/{uid}/tools/{id} {
+      allow read:   if isOwner(uid);
+      allow create: if isOwner(uid) && validTool(request.resource.data);
+      allow update: if isOwner(uid) && validTool(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+
+    // أي مسار آخر مرفوض افتراضيًا.
+  }
+}
