@@ -341,7 +341,7 @@ function catsCard(api) {
       h('span', { text: c }), chip(String(used(c))),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': `تعديل ${c}`, text: '✏️', onclick: () => rename(c) }),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': `حذف ${c}`, text: '🗑', onclick: () => remove(c) }))));
-    note.textContent = api.catsError() ? '⚠️ تعذر تحميل/حفظ التصنيفات المخصصة. انشر قواعد Firestore المحدّثة من firestore.rules (راجع README).' : '';
+    note.textContent = api.catsError() ? '⚠️ تعذر تحميل/حفظ التصنيفات المخصصة. انشر قواعد Firestore المحدّثة من firestore.rules.' : '';
   }
   return { node, refresh };
 }
