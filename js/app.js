@@ -4,10 +4,11 @@ import {
 } from './firebase.js';
 import { $, h, clear, toast, errMsg, closeModals } from './utils.js';
 import * as store from './store.js';
+import { CATS } from './schema.js';
 import { dashboardView, listView, settingsView } from './views.js';
 
 const root = $('#root');
-const state = { user: null, data: { recipes: null, inventory: null, tools: null }, err: {}, unsub: null };
+const state = { user: null, data: { recipes: null, inventory: null, tools: null }, err: {}, cats: null, catErr: false, unsub: null };
 let current = null;
 let raf = 0;
 
@@ -44,6 +45,16 @@ const settle = (p) => {
 };
 const api = {
   items: (n) => state.data[n],
+  cats: (n) => { const c = state.cats && state.cats[n]; return Array.isArray(c) && c.length ? c : CATS[n]; },
+  catsError: () => state.catErr,
+  async saveCats(lists) {
+    const done = await settle(store.saveCats(state.user.uid, lists));
+    toast(done ? 'تم الحفظ ✅' : 'محفوظ محليًا، بانتظار المزامنة', 'ok');
+  },
+  async renameCat(ent, from, to, lists) {
+    const done = await settle(store.renameCategory(state.user.uid, ent, state.data[ent] || [], from, to, lists));
+    toast(done ? 'تم التعديل ✅' : 'محفوظ محليًا، بانتظار المزامنة', 'ok');
+  },
   error: (n) => state.err[n] || null,
   email: () => (state.user && state.user.email) || '',
   async save(ent, id, data) {
@@ -190,13 +201,18 @@ addEventListener('hashchange', () => { closeModals(); route(); });
 
 function start(user) {
   state.user = user;
+  state.cats = null; state.catErr = false;
   state.data = { recipes: null, inventory: null, tools: null };
   state.err = {};
   shell();
   route();
-  state.unsub = store.subscribeAll(user.uid,
+  const u1 = store.subscribeAll(user.uid,
     (n, items) => { state.data[n] = items; delete state.err[n]; schedule(); },
     (n, e) => { state.err[n] = errMsg(e); schedule(); });
+  const u2 = store.subscribeCats(user.uid,
+    (c) => { state.cats = c; state.catErr = false; schedule(); },
+    () => { state.catErr = true; schedule(); });
+  state.unsub = () => { u1(); u2(); };
 }
 
 function stop() {
@@ -205,6 +221,7 @@ function stop() {
   state.unsub = null; state.user = null; current = null; main = null;
   state.data = { recipes: null, inventory: null, tools: null };
   state.err = {};
+  state.cats = null; state.catErr = false;
   authView();
 }
 

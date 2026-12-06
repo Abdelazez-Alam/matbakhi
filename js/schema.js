@@ -79,8 +79,8 @@ export function sanitize(ent, raw) {
         break;
       }
       case 'select': {
-        const s = String(v ?? f.def);
-        if (!f.opts.includes(s)) errors[f.k] = 'قيمة غير صالحة';
+        const s = f.k === 'category' ? clean(v ?? f.def) : String(v ?? f.def);
+        if (f.k === 'category' ? (!s || s.length > 40) : !f.opts.includes(s)) errors[f.k] = 'قيمة غير صالحة';
         data[f.k] = s;
         break;
       }

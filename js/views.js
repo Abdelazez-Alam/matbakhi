@@ -16,7 +16,10 @@ function skeletons(n = 6) {
 }
 
 /* ---------- نموذج الإضافة/التعديل (مبني من المخطط) ---------- */
-export function openEditor(ent, item, onSave) {
+const catOpts = (ent, api, cur) => { const l = api.cats(ent); return cur && !l.includes(cur) ? [...l, cur] : l; };
+const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 40);
+
+export function openEditor(ent, item, onSave, api) {
   const E = ENT[ent];
   const getters = {};
   const errEls = {};
@@ -25,7 +28,9 @@ export function openEditor(ent, item, onSave) {
 
   for (const f of E.fields) {
     const cur = item ? item[f.k] : undefined;
-    const val = cur ?? f.def ?? '';
+    const isCat = f.k === 'category';
+    const opts = isCat ? catOpts(ent, api, cur) : f.opts;
+    const val = cur ?? (isCat ? opts[0] : f.def) ?? '';
     let input;
     let wrapCls = 'field';
     if (f.t === 'text' || f.t === 'date') {
@@ -35,7 +40,7 @@ export function openEditor(ent, item, onSave) {
       input = h('input', { type: 'number', min: f.min, max: f.max, step: f.t === 'int' ? '1' : 'any', inputMode: 'decimal', value: val });
       getters[f.k] = () => input.value;
     } else if (f.t === 'select') {
-      input = h('select', {}, f.opts.map((o) => h('option', { value: o, text: o, selected: o === val })));
+      input = h('select', {}, opts.map((o) => h('option', { value: o, text: o, selected: o === val })));
       getters[f.k] = () => input.value;
     } else if (f.t === 'textarea') {
       input = h('textarea', { rows: 4, maxLength: f.max, value: val });
@@ -83,7 +88,13 @@ export function openEditor(ent, item, onSave) {
   }
 
   const save = h('button', { type: 'submit', class: 'btn primary', text: 'حفظ' });
-  form.append(h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn ghost', text: 'إلغاء', onclick: () => m.close() }), save));
+  const del = item ? h('button', {
+    type: 'button', class: 'btn danger push', text: '🗑 حذف',
+    onclick: async () => {
+      if (await confirmBox(`حذف "${item[E.title]}" نهائيًا؟`, { okText: 'حذف', danger: true })) { m.close(); api.remove(ent, item.id); }
+    },
+  }) : null;
+  form.append(h('div', { class: 'row end' }, del, h('button', { type: 'button', class: 'btn ghost', text: 'إلغاء', onclick: () => m.close() }), save));
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -118,7 +129,7 @@ function openRecipe(it, api) {
     it.notes ? [h('h3', { text: 'ملاحظات' }), h('p', { class: 'pre', text: it.notes })] : null,
     h('div', { class: 'row end' },
       h('button', { type: 'button', class: 'btn danger', text: 'حذف', onclick: async () => { if (await confirmBox(`حذف "${it.title}" نهائيًا؟`, { okText: 'حذف', danger: true })) { m.close(); api.remove('recipes', it.id); } } }),
-      h('button', { type: 'button', class: 'btn primary', text: 'تعديل', onclick: () => { m.close(); openEditor('recipes', it, (d) => api.save('recipes', it.id, d)); } })));
+      h('button', { type: 'button', class: 'btn primary', text: 'تعديل', onclick: () => { m.close(); openEditor('recipes', it, (d) => api.save('recipes', it.id, d), api); } })));
   m = openModal((it.favorite ? '⭐ ' : '') + it.title, body, { wide: true });
 }
 
@@ -126,7 +137,7 @@ function buildCard(ent, it, api, i) {
   const E = ENT[ent];
   const c = h('article', { class: 'card item', tabindex: 0, role: 'button', 'aria-label': it[E.title] });
   c.style.setProperty('--i', Math.min(i, 14));
-  const open = () => (ent === 'recipes' ? openRecipe(it, api) : openEditor(ent, it, (d) => api.save(ent, it.id, d)));
+  const open = () => (ent === 'recipes' ? openRecipe(it, api) : openEditor(ent, it, (d) => api.save(ent, it.id, d), api));
   c.addEventListener('click', open);
   c.addEventListener('keydown', (e) => { if (e.target !== c) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
@@ -169,15 +180,27 @@ export function listView(ent, api) {
   let q = '';
   let cat = '';
   const search = h('input', { type: 'search', placeholder: 'بحث…', maxLength: 60, 'aria-label': 'بحث', oninput: debounce((e) => { q = norm(e.target.value); refresh(); }) });
-  const sel = h('select', { 'aria-label': 'التصنيف', onchange: (e) => { cat = e.target.value; refresh(); } },
-    h('option', { value: '', text: 'كل التصنيفات' }), E.cats.map((c) => h('option', { value: c, text: c })));
-  const addBtn = () => h('button', { type: 'button', class: 'btn primary', text: `＋ إضافة ${E.label}`, onclick: () => openEditor(ent, null, (d) => api.save(ent, null, d)) });
+  const sel = h('select', { 'aria-label': 'التصنيف', onchange: (e) => { cat = e.target.value; refresh(); } });
+  // خيارات التصنيف = قائمتك + تصنيفات محذوفة ما زالت مستخدمة في عناصر.
+  const fillSel = () => {
+    const base = api.cats(ent);
+    const used = [...new Set((api.items(ent) || []).map((x) => x.category))].filter((c) => c && !base.includes(c));
+    const list = [...base, ...used];
+    const key = list.join('\u0001');
+    if (sel.dataset.k === key) return;
+    sel.dataset.k = key;
+    if (cat && !list.includes(cat)) cat = '';
+    clear(sel);
+    sel.append(h('option', { value: '', text: 'كل التصنيفات' }), ...list.map((c) => h('option', { value: c, text: c, selected: c === cat })));
+  };
+  const addBtn = () => h('button', { type: 'button', class: 'btn primary', text: `＋ إضافة ${E.label}`, onclick: () => openEditor(ent, null, (d) => api.save(ent, null, d), api) });
   const grid = h('div', { class: 'grid' });
   const node = h('section', { class: 'view' },
     h('div', { class: 'view-head' }, h('h1', { text: `${E.icon} ${E.plural}` }), addBtn()),
     h('div', { class: 'toolbar' }, search, sel), grid);
 
   function refresh() {
+    fillSel();
     clear(grid);
     const err = api.error(ent);
     const items = api.items(ent);
@@ -245,6 +268,84 @@ export function dashboardView(api) {
   return { node, refresh };
 }
 
+/* ---------- إدارة التصنيفات ---------- */
+function askText(title, value, validate) {
+  return new Promise((resolve) => {
+    let m;
+    let done = false;
+    const input = h('input', { type: 'text', maxLength: 40, value });
+    const err = h('div', { class: 'err', role: 'alert' });
+    const form = h('form', { class: 'form', novalidate: true },
+      h('div', { class: 'field' }, input, err),
+      h('div', { class: 'row end' },
+        h('button', { type: 'button', class: 'btn ghost', text: 'إلغاء', onclick: () => m.close() }),
+        h('button', { type: 'submit', class: 'btn primary', text: 'حفظ' })));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = cleanName(input.value);
+      const bad = !v ? 'أدخل اسمًا (حتى 40 حرفًا)' : validate(v);
+      if (bad) { err.textContent = bad; return; }
+      done = true; resolve(v); m.close();
+    });
+    m = openModal(title, form, { onClose: () => { if (!done) resolve(null); } });
+  });
+}
+
+function catsCard(api) {
+  let ent = 'recipes';
+  const lists = () => ({ recipes: api.cats('recipes'), inventory: api.cats('inventory'), tools: api.cats('tools') });
+  const used = (c) => (api.items(ent) || []).filter((x) => x.category === c).length;
+  const taken = (name, except) => api.cats(ent).some((c) => c !== except && norm(c) === norm(name));
+  const run = async (fn) => { try { await fn(); } catch (e) { toast(errMsg(e), 'error'); } };
+
+  const tabs = h('select', { 'aria-label': 'القسم', onchange: (e) => { ent = e.target.value; refresh(); } },
+    Object.keys(ENT).map((k) => h('option', { value: k, text: `${ENT[k].icon} ${ENT[k].plural}` })));
+  const list = h('ul', { class: 'cat-list' });
+  const note = h('p', { class: 'err' });
+  const addIn = h('input', { type: 'text', maxLength: 40, placeholder: 'تصنيف جديد', 'aria-label': 'تصنيف جديد' });
+  const addForm = h('form', { class: 'row', novalidate: true }, addIn, h('button', { type: 'submit', class: 'btn primary', text: '＋ إضافة' }));
+
+  addForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    run(async () => {
+      const v = cleanName(addIn.value);
+      if (!v) return;
+      if (taken(v)) { toast('هذا التصنيف موجود بالفعل', 'error'); return; }
+      if (api.cats(ent).length >= 30) { toast('الحد الأقصى 30 تصنيفًا', 'error'); return; }
+      addIn.value = '';
+      await api.saveCats({ ...lists(), [ent]: [...api.cats(ent), v] });
+    });
+  });
+
+  const rename = (c) => run(async () => {
+    const v = await askText('تعديل التصنيف', c, (x) => (taken(x, c) ? 'هذا التصنيف موجود بالفعل' : ''));
+    if (!v || v === c) return;
+    await api.renameCat(ent, c, v, { ...lists(), [ent]: api.cats(ent).map((x) => (x === c ? v : x)) });
+  });
+  const remove = (c) => run(async () => {
+    if (api.cats(ent).length <= 1) { toast('يجب بقاء تصنيف واحد على الأقل', 'error'); return; }
+    const n = used(c);
+    const msg = `حذف التصنيف "${c}"؟` + (n ? ` ${n} عنصر سيحتفظ بهذا التصنيف حتى تعدّله.` : '');
+    if (!(await confirmBox(msg, { okText: 'حذف', danger: true }))) return;
+    await api.saveCats({ ...lists(), [ent]: api.cats(ent).filter((x) => x !== c) });
+  });
+
+  const node = h('div', { class: 'card panel cats item' },
+    h('h3', { text: '🏷️ التصنيفات' }),
+    h('p', { class: 'muted', text: 'أضف تصنيفاتك أو عدّلها أو احذفها لكل قسم. تعديل الاسم يشمل العناصر المرتبطة.' }),
+    tabs, list, addForm, note);
+
+  function refresh() {
+    clear(list);
+    api.cats(ent).forEach((c) => list.append(h('li', {},
+      h('span', { text: c }), chip(String(used(c))),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `تعديل ${c}`, text: '✏️', onclick: () => rename(c) }),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `حذف ${c}`, text: '🗑', onclick: () => remove(c) }))));
+    note.textContent = api.catsError() ? '⚠️ تعذر تحميل/حفظ التصنيفات المخصصة. انشر قواعد Firestore المحدّثة من firestore.rules (راجع README).' : '';
+  }
+  return { node, refresh };
+}
+
 /* ---------- الإعدادات: نسخ احتياطي/استيراد/خروج ---------- */
 export function settingsView(api) {
   const email = h('b', { text: api.email() });
@@ -286,12 +387,14 @@ export function settingsView(api) {
       } catch (err) { toast(err instanceof SyntaxError ? 'ملف JSON غير صالح' : errMsg(err), 'error'); }
     },
   });
+  const cats = catsCard(api);
   const node = h('section', { class: 'view' },
     h('div', { class: 'view-head' }, h('h1', { text: '⚙️ الإعدادات' })),
+    cats.node,
     h('div', { class: 'card panel set item' },
       h('p', {}, 'الحساب: ', email),
       h('div', { class: 'row wrap' }, exportBtn, h('button', { type: 'button', class: 'btn ghost', text: '⬆️ استيراد نسخة', onclick: () => file.click() }), file),
       h('p', { class: 'muted', text: 'الاستيراد يضيف عناصر جديدة ولا يحذف أو يستبدل شيئًا موجودًا.' }),
       h('button', { type: 'button', class: 'btn danger', text: 'تسجيل الخروج', onclick: () => api.logout() })));
-  return { node, refresh() {} };
+  return { node, refresh: cats.refresh };
 }

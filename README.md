@@ -11,6 +11,8 @@
 6. (موصى به) في Google Cloud Console ← APIs & Services ← Credentials ← قيّد مفتاح الـ API بـ **HTTP referrers**: `https://USERNAME.github.io/*` و`https://PROJECT_ID.firebaseapp.com/*` (صفحة إعادة تعيين كلمة المرور).
 7. **قفل التطبيق على بريدك:** السطر `request.auth.token.email == '...'` في `firestore.rules` مفعّل؛ تأكد أن البريد بريدك وانشر القواعد، ثم أنشئ حسابك من التطبيق.
 
+> **مهم عند التحديث:** انسخ `firestore.rules` كاملًا إلى تبويب Rules في Firestore ثم Publish، وإلا لن تُحفظ التصنيفات المخصصة.
+
 ## 2) النشر على GitHub Pages
 1. أنشئ مستودعًا وارفع محتوى المجلد (الملف `.nojekyll` موجود).
 2. **Settings > Pages** ← Source: `Deploy from a branch` ← `main` / `(root)`.
