@@ -46,6 +46,20 @@ service cloud.firestore {
         && stamps(d);
     }
 
+    function validCats(d) {
+      return d.keys().hasOnly(['recipes','inventory','tools','updatedAt'])
+        && d.keys().hasAll(['recipes','inventory','tools','updatedAt'])
+        && d.recipes is list && d.recipes.size() >= 1 && d.recipes.size() <= 30
+        && d.inventory is list && d.inventory.size() >= 1 && d.inventory.size() <= 30
+        && d.tools is list && d.tools.size() >= 1 && d.tools.size() <= 30
+        && d.updatedAt == request.time;
+    }
+
+    match /users/{uid}/meta/categories {
+      allow read:   if isOwner(uid);
+      allow create, update: if isOwner(uid) && validCats(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
     match /users/{uid}/recipes/{id} {
       allow read:   if isOwner(uid);
       allow create: if isOwner(uid) && validRecipe(request.resource.data);
