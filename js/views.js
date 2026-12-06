@@ -273,7 +273,7 @@ export function settingsView(api) {
         const j = JSON.parse(await fl.text());
         const rows = []; let skipped = 0;
         for (const ent of Object.keys(ENT)) {
-          for (const raw of Array.isArray(j[ent]) ? j[ent] : []) {
+          for (const raw of Array.isArray(j?.[ent]) ? j[ent] : []) {
             const s = sanitize(ent, raw);
             if (s.ok) rows.push({ ent, data: s.data }); else skipped++;
           }

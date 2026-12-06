@@ -9,7 +9,7 @@
 4. **Project settings > Your apps > Web (`</>`)** ← انسخ القيم إلى `js/firebase-config.js`.
 5. **Authentication > Settings > Authorized domains** ← أضف `USERNAME.github.io`.
 6. (موصى به) في Google Cloud Console ← APIs & Services ← Credentials ← قيّد مفتاح الـ API بـ **HTTP referrers**: `https://USERNAME.github.io/*` و`https://PROJECT_ID.firebaseapp.com/*` (صفحة إعادة تعيين كلمة المرور).
-7. أنشئ حسابك من التطبيق، ثم **اقفل التطبيق على بريدك**: في `firestore.rules` أزل التعليق عن سطر `request.auth.token.email == '...'` وضع بريدك، وانشر القواعد.
+7. **قفل التطبيق على بريدك:** السطر `request.auth.token.email == '...'` في `firestore.rules` مفعّل؛ تأكد أن البريد بريدك وانشر القواعد، ثم أنشئ حسابك من التطبيق.
 
 ## 2) النشر على GitHub Pages
 1. أنشئ مستودعًا وارفع محتوى المجلد (الملف `.nojekyll` موجود).
