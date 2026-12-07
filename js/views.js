@@ -1,19 +1,18 @@
-import { h, clear, debounce, daysUntil, openModal, confirmBox, toast, errMsg, compressImage } from './utils.js';
-import { ENT, sanitize } from './schema.js';
+import { h, clear, debounce, daysUntil, openModal, confirmBox, toast, errMsg, compressImage, todayStr } from './utils.js';
+import { ENT, UNITS, sanitize } from './schema.js';
+import { norm, matchItem, planCook, recipeCost, parseQty } from './logic.js';
+import { chip, fmtQty, fmtMoney, stateBox, skeletons, isLow } from './ui.js';
+import { cookDialog } from './planner.js';
+import { getErrors, clearErrors } from './monitor.js';
 
-const norm = (s) => String(s ?? '').replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase();
-const chip = (t, cls = '') => h('span', { class: 'chip ' + cls, text: t });
 const STATUS_CLS = { 'ممتاز': 'ok', 'جيد': 'ok2', 'يحتاج صيانة': 'warn', 'معطل': 'bad' };
-const isLow = (it) => it.minQty > 0 && it.qty <= it.minQty;
-const fmtQty = (n) => String(Math.round(n * 100) / 100);
 
-function stateBox(icon, title, msg, ...actions) {
-  return h('div', { class: 'state' }, h('div', { class: 'state-ico', text: icon }), h('h3', { text: title }), msg ? h('p', { text: msg }) : null, actions);
-}
-
-function skeletons(n = 6) {
-  return Array.from({ length: n }, (_, i) => { const s = h('div', { class: 'skel' }); s.style.setProperty('--i', i); return s; });
-}
+// تذكير النسخ الاحتياطي (تفضيل لكل جهاز).
+const LB = 'matbakhi-last-backup';
+const markBackup = () => { try { localStorage.setItem(LB, String(Date.now())); } catch { /* تجاهل */ } };
+const backupAge = () => {
+  try { const t = Number(localStorage.getItem(LB)) || 0; return t ? Math.floor((Date.now() - t) / 86400000) : null; } catch { return null; }
+};
 
 /* ---------- نموذج الإضافة/التعديل (مبني من المخطط) ---------- */
 const catOpts = (ent, api, cur) => { const l = api.cats(ent); return cur && !l.includes(cur) ? [...l, cur] : l; };
@@ -68,19 +67,28 @@ export function openEditor(ent, item, onSave, api) {
       input = h('div', { class: 'img-pick' }, prev, file, del);
       getters[f.k] = () => img;
     } else if (f.t === 'list') {
+      const inv = api.items('inventory') || [];
+      const names = h('datalist', { id: 'inv-names' }, inv.map((x) => h('option', { value: x.name })));
       const rows = h('div', { class: 'rows' });
-      const addRow = (n = '', q = '') => {
-        const r = h('div', { class: 'row2' },
-          h('input', { type: 'text', maxLength: 80, placeholder: 'المكوّن', 'aria-label': 'المكوّن', value: n }),
-          h('input', { type: 'text', maxLength: 30, placeholder: 'الكمية', 'aria-label': 'الكمية', value: q }),
+      const addRow = (x = {}) => {
+        const nameIn = h('input', { type: 'text', maxLength: 80, placeholder: 'المكوّن (اختر من المخزون أو اكتب)', 'aria-label': 'المكوّن', list: 'inv-names', value: x.name || '' });
+        const amount = h('input', { type: 'number', min: 0, max: 1000000, step: 'any', inputMode: 'decimal', placeholder: 'الكمية', 'aria-label': 'الكمية', value: x.amount ?? '' });
+        const unit = h('select', { 'aria-label': 'الوحدة' }, ['', ...UNITS].map((u) => h('option', { value: u, text: u || '— وحدة', selected: u === (x.unit || '') })));
+        const note = h('input', { type: 'text', maxLength: 30, placeholder: 'ملاحظة (مفروم…)', 'aria-label': 'ملاحظة', value: x.note || '' });
+        // اختيار صنف من المخزون يملأ وحدته تلقائيًا.
+        nameIn.addEventListener('change', () => { const it = inv.find((i) => norm(i.name) === norm(nameIn.value)); if (it && !unit.value) unit.value = it.unit; });
+        const r = h('div', { class: 'ing-row' }, nameIn, amount, unit, note,
           h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'حذف المكوّن', text: '✕', onclick: () => r.remove() }));
         rows.append(r);
       };
       const list = Array.isArray(cur) ? cur : [];
-      list.forEach((x) => addRow(x.name, x.qty));
+      // نسخ قديمة {name, qty}: تُحوَّل إلى كمية/وحدة/ملاحظة عند فتح المحرر.
+      list.forEach((x) => addRow('amount' in x || 'unit' in x || 'note' in x ? x : { name: x.name, ...parseQty(x.qty, UNITS) }));
       if (!list.length) addRow();
-      input = h('div', {}, rows, h('button', { type: 'button', class: 'btn ghost sm', text: '＋ مكوّن', onclick: () => { if (rows.children.length < f.max) addRow(); } }));
-      getters[f.k] = () => [...rows.children].map((r) => ({ name: r.children[0].value, qty: r.children[1].value }));
+      input = h('div', {}, names, rows, h('button', { type: 'button', class: 'btn ghost sm', text: '＋ مكوّن', onclick: () => { if (rows.children.length < f.max) addRow(); } }));
+      getters[f.k] = () => [...rows.children].map((r) => ({
+        name: r.children[0].value, amount: r.children[1].value, unit: r.children[2].value, note: r.children[3].value, itemId: '',
+      }));
     }
     const err = h('div', { class: 'err', role: 'alert' });
     errEls[f.k] = err;
@@ -91,7 +99,7 @@ export function openEditor(ent, item, onSave, api) {
   const del = item ? h('button', {
     type: 'button', class: 'btn danger push', text: '🗑 حذف',
     onclick: async () => {
-      if (await confirmBox(`حذف "${item[E.title]}" نهائيًا؟`, { okText: 'حذف', danger: true })) { m.close(); api.remove(ent, item.id); }
+      if (await confirmBox(`نقل "${item[E.title]}" إلى السلة؟`, { okText: 'نقل إلى السلة', danger: true })) { m.close(); api.remove(ent, item.id); }
     },
   }) : null;
   form.append(h('div', { class: 'row end' }, del, h('button', { type: 'button', class: 'btn ghost', text: 'إلغاء', onclick: () => m.close() }), save));
@@ -103,6 +111,10 @@ export function openEditor(ent, item, onSave, api) {
     const { data, errors, ok } = sanitize(ent, raw);
     Object.keys(errEls).forEach((k) => { errEls[k].textContent = errors[k] || ''; });
     if (!ok) { toast('راجع الحقول المطلوبة', 'error'); return; }
+    if (ent === 'recipes') {
+      const inv = api.items('inventory') || [];
+      data.ingredients = data.ingredients.map((g) => { const it = matchItem({ name: g.name, itemId: '' }, inv); return { ...g, itemId: it ? it.id : '' }; });
+    }
     save.disabled = true;
     save.classList.add('busy');
     try { await onSave(data); m.close(); } catch (err) {
@@ -117,19 +129,25 @@ export function openEditor(ent, item, onSave, api) {
 
 /* ---------- البطاقات ---------- */
 function openRecipe(it, api) {
-  const ing = (it.ingredients || []).length
-    ? h('ul', { class: 'ing' }, it.ingredients.map((x) => h('li', {}, h('b', { text: x.name }), x.qty ? ` — ${x.qty}` : '')))
+  const inv = api.items('inventory') || [];
+  const cost = recipeCost(it, inv);
+  const rows = planCook(it, inv, it.servings);
+  const ing = rows.length
+    ? h('ul', { class: 'ing' }, rows.map((r) => h('li', {}, h('span', {}, h('b', { text: r.ing.name }), r.ing.qty ? ` — ${r.ing.qty}` : ''),
+      r.status === 'ok' ? chip('✅ متوفر', 'ok') : r.status === 'short' ? chip('⚠️ ناقص', 'warn') : null)))
     : h('p', { class: 'muted', text: 'لا توجد مكونات' });
   let m;
   const body = h('div', { class: 'detail' },
     it.image ? h('img', { class: 'cover', alt: '', src: it.image }) : null,
-    h('div', { class: 'chips' }, chip(it.category), chip(`👥 ${it.servings}`), chip(`⏱ تحضير ${it.prepMin} د`), chip(`🔥 طهي ${it.cookMin} د`)),
+    h('div', { class: 'chips' }, chip(it.category), chip(`👥 ${it.servings}`), chip(`⏱ تحضير ${it.prepMin} د`), chip(`🔥 طهي ${it.cookMin} د`),
+      cost.total > 0 ? chip(`💰 ${fmtMoney(cost.total)} • للحصة ${fmtMoney(cost.perServing)}${cost.unknown ? ' (تقديري)' : ''}`, 'ok2') : null),
     h('h3', { text: 'المكونات' }), ing,
     h('h3', { text: 'الطريقة' }), h('p', { class: 'pre', text: it.steps || '—' }),
     it.notes ? [h('h3', { text: 'ملاحظات' }), h('p', { class: 'pre', text: it.notes })] : null,
-    h('div', { class: 'row end' },
-      h('button', { type: 'button', class: 'btn danger', text: 'حذف', onclick: async () => { if (await confirmBox(`حذف "${it.title}" نهائيًا؟`, { okText: 'حذف', danger: true })) { m.close(); api.remove('recipes', it.id); } } }),
-      h('button', { type: 'button', class: 'btn primary', text: 'تعديل', onclick: () => { m.close(); openEditor('recipes', it, (d) => api.save('recipes', it.id, d), api); } })));
+    h('div', { class: 'row end wrap' },
+      h('button', { type: 'button', class: 'btn danger', text: 'حذف', onclick: async () => { if (await confirmBox(`نقل "${it.title}" إلى السلة؟`, { okText: 'نقل إلى السلة', danger: true })) { m.close(); api.remove('recipes', it.id); } } }),
+      h('button', { type: 'button', class: 'btn ghost', text: 'تعديل', onclick: () => { m.close(); openEditor('recipes', it, (d) => api.save('recipes', it.id, d), api); } }),
+      h('button', { type: 'button', class: 'btn primary', text: '👨‍🍳 طبخ', onclick: () => { m.close(); cookDialog(it, api); } })));
   m = openModal((it.favorite ? '⭐ ' : '') + it.title, body, { wide: true });
 }
 
@@ -162,7 +180,7 @@ function buildCard(ent, it, api, i) {
     c.append(h('div', { class: 'body' },
       h('h3', { text: it.name }),
       h('div', { class: 'qty' }, `${fmtQty(it.qty)} `, h('small', { text: it.unit })),
-      h('div', { class: 'chips' }, chip(it.category), it.location ? chip('📍 ' + it.location) : null, badges),
+      h('div', { class: 'chips' }, chip(it.category), it.location ? chip('📍 ' + it.location) : null, it.price > 0 ? chip(`💰 ${fmtMoney(it.price)}/${it.unit}`) : null, badges),
       h('div', { class: 'stepper' },
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'إنقاص', text: '−', onclick: step(-1) }),
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'زيادة', text: '+', onclick: step(1) }))));
@@ -179,7 +197,7 @@ export function listView(ent, api) {
   const E = ENT[ent];
   let q = '';
   let cat = '';
-  const search = h('input', { type: 'search', placeholder: 'بحث…', maxLength: 60, 'aria-label': 'بحث', oninput: debounce((e) => { q = norm(e.target.value); refresh(); }) });
+  const search = h('input', { type: 'search', placeholder: 'بحث…', maxLength: 60, 'aria-label': 'بحث', oninput: debounce((e) => { q = norm(e.target.value); if (q) api.loadAll(ent); refresh(); }) });
   const sel = h('select', { 'aria-label': 'التصنيف', onchange: (e) => { cat = e.target.value; refresh(); } });
   // خيارات التصنيف = قائمتك + تصنيفات محذوفة ما زالت مستخدمة في عناصر.
   const fillSel = () => {
@@ -211,6 +229,7 @@ export function listView(ent, api) {
       (!q || norm(it[E.title]).includes(q) || (ent === 'recipes' && (it.ingredients || []).some((x) => norm(x.name).includes(q)))));
     if (!list.length) { grid.append(stateBox('🔍', 'لا توجد نتائج مطابقة')); return; }
     list.forEach((it, i) => grid.append(buildCard(ent, it, api, i)));
+    if (api.hasMore(ent)) grid.append(h('button', { type: 'button', class: 'btn ghost more', text: 'تحميل المزيد', onclick: () => api.more(ent) }));
   }
   return { node, refresh };
 }
@@ -244,6 +263,8 @@ export function dashboardView(api) {
     }
     if (r === null || inv === null || tl === null) { node.append(h('div', { class: 'grid' }, skeletons(4))); return; }
     const low = inv.filter(isLow);
+    const plan = api.error('plan') ? [] : (api.items('plan') || []).filter((x) => x.date === todayStr());
+    const age = backupAge();
     const stats = [['🍲', 'وصفة', r.length], ['🥫', 'صنف', inv.length], ['🔪', 'أداة', tl.length], ['⚠️', 'ينقص', low.length]];
     const sg = h('div', { class: 'stats' });
     stats.forEach(([ico, lbl, n], i) => {
@@ -260,8 +281,13 @@ export function dashboardView(api) {
       type: 'button', class: 'btn ghost sm', text: 'نسخ',
       onclick: async () => { try { await navigator.clipboard.writeText(low.map((x) => `- ${x.name}`).join('\n')); toast('تم نسخ القائمة', 'ok'); } catch { toast('تعذر النسخ', 'error'); } },
     });
+    if (r.length + inv.length > 0 && (age === null || age > 14)) {
+      node.append(h('div', { class: 'card panel banner' }, h('span', { text: age === null ? '⚠️ لم تأخذ نسخة احتياطية على هذا الجهاز بعد' : `⚠️ آخر نسخة احتياطية منذ ${age} يومًا` }),
+        h('a', { class: 'btn ghost sm', href: '#/settings', text: 'خذ نسخة الآن' })));
+    }
     node.append(sg, h('div', { class: 'panels' },
-      panel('🛒 قائمة التسوق (كمية قليلة)', low.map((x) => h('li', {}, h('span', { text: x.name }), chip(`${fmtQty(x.qty)} ${x.unit}`, 'warn'))), 'المخزون بخير 🎉', low.length ? copy : null),
+      panel('📅 وجبات اليوم', plan.map((x) => h('li', {}, h('span', { text: `${x.slot}: ${x.title}` }), chip(x.done ? 'تم ✅' : `👥 ${x.servings}`, x.done ? 'ok' : ''))), 'لا وجبات مخططة اليوم', h('a', { class: 'btn ghost sm', href: '#/plan', text: 'المخطط' })),
+      panel('🛒 قائمة التسوق (كمية قليلة)', low.map((x) => h('li', {}, h('span', { text: x.name }), chip(`${fmtQty(x.qty)} ${x.unit}`, 'warn'))), 'المخزون بخير 🎉', h('span', { class: 'row' }, low.length ? copy : null, h('a', { class: 'btn ghost sm', href: '#/shopping', text: 'التسوق' }))),
       panel('⏳ قريب الانتهاء', exp.map((x) => { const d = daysUntil(x.expiry); return h('li', {}, h('span', { text: x.name }), chip(d < 0 ? 'منتهي' : `${d} يوم`, d < 0 ? 'bad' : 'warn')); }), 'لا شيء قريب الانتهاء ✅'),
       panel('⭐ وصفاتك المفضلة', favs.map((x) => h('li', {}, h('span', { text: x.title }), chip(x.category))), 'علّم وصفة بالنجمة لتظهر هنا')));
   }
@@ -346,21 +372,55 @@ function catsCard(api) {
   return { node, refresh };
 }
 
+/* ---------- سلة المحذوفات ---------- */
+function trashCard(api) {
+  const list = h('ul', { class: 'cat-list' });
+  const empty = h('button', {
+    type: 'button', class: 'btn danger sm', text: 'إفراغ السلة',
+    onclick: async () => {
+      const n = api.trash().length;
+      if (n && await confirmBox(`حذف ${n} عنصرًا نهائيًا؟ لا يمكن التراجع.`, { okText: 'حذف نهائي', danger: true })) api.emptyTrash();
+    },
+  });
+  const node = h('div', { class: 'card panel cats item' }, h('h3', { text: '🗑 سلة المحذوفات' }),
+    h('p', { class: 'muted', text: 'العناصر المحذوفة تبقى هنا حتى تسترجعها أو تحذفها نهائيًا.' }), list, empty);
+  function refresh() {
+    clear(list);
+    const t = api.trash();
+    empty.hidden = !t.length;
+    if (!t.length) { list.append(h('li', {}, h('span', { class: 'muted', text: 'السلة فارغة' }))); return; }
+    t.forEach(({ ent, item }) => list.append(h('li', {},
+      h('span', { text: `${ENT[ent].icon} ${item[ENT[ent].title]}` }), chip(ENT[ent].label),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'استرجاع', text: '♻️', onclick: () => api.restore(ent, item.id) }),
+      h('button', {
+        type: 'button', class: 'icon-btn', 'aria-label': 'حذف نهائي', text: '❌',
+        onclick: async () => { if (await confirmBox(`حذف "${item[ENT[ent].title]}" نهائيًا؟`, { okText: 'حذف نهائي', danger: true })) api.purge(ent, item.id); },
+      }))));
+  }
+  return { node, refresh };
+}
+
 /* ---------- الإعدادات: نسخ احتياطي/استيراد/خروج ---------- */
 export function settingsView(api) {
   const email = h('b', { text: api.email() });
+  const lastLine = h('p', { class: 'muted' });
+  const showLast = () => { const a = backupAge(); lastLine.textContent = a === null ? 'لم تُؤخذ نسخة احتياطية على هذا الجهاز بعد.' : a === 0 ? 'آخر نسخة احتياطية: اليوم.' : `آخر نسخة احتياطية: منذ ${a} يومًا.`; };
+  showLast();
   const exportBtn = h('button', {
     type: 'button', class: 'btn primary', text: '⬇️ تصدير نسخة احتياطية (JSON)',
-    onclick: () => {
-      const names = Object.keys(ENT);
-      if (!navigator.onLine || names.some((n) => api.items(n) === null || api.error(n))) { toast('التصدير يتطلب اتصالًا واكتمال تحميل البيانات', 'error'); return; }
-      if (names.some((n) => api.items(n).length >= 500)) toast('تنبيه: النسخة تشمل أحدث 500 عنصر فقط من كل قسم', 'error');
-      const out = { app: 'matbakhi', version: 1, exportedAt: new Date().toISOString() };
-      for (const ent of Object.keys(ENT)) {
-        out[ent] = (api.items(ent) || []).map((it) => { const o = {}; ENT[ent].fields.forEach((f) => { o[f.k] = it[f.k]; }); return o; });
-      }
-      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })), download: `matbakhi-backup-${new Date().toISOString().slice(0, 10)}.json` });
-      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    onclick: async () => {
+      if (!navigator.onLine) { toast('التصدير يتطلب اتصالًا بالإنترنت', 'error'); return; }
+      exportBtn.disabled = true;
+      try {
+        const out = { app: 'matbakhi', version: 2, exportedAt: new Date().toISOString() };
+        for (const ent of Object.keys(ENT)) {
+          // قراءة كاملة من الخادم (بلا حد) وتجاهل المحذوف.
+          out[ent] = (await api.fetchAll(ent)).filter((it) => !it.deletedAt).map((it) => { const o = {}; ENT[ent].fields.forEach((f) => { o[f.k] = it[f.k]; }); return o; });
+        }
+        const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })), download: `matbakhi-backup-${new Date().toISOString().slice(0, 10)}.json` });
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        markBackup(); showLast();
+      } catch (e) { toast(errMsg(e), 'error'); } finally { exportBtn.disabled = false; }
     },
   });
   const file = h('input', {
@@ -388,13 +448,20 @@ export function settingsView(api) {
     },
   });
   const cats = catsCard(api);
+  const trash = trashCard(api);
   const node = h('section', { class: 'view' },
     h('div', { class: 'view-head' }, h('h1', { text: '⚙️ الإعدادات' })),
-    cats.node,
+    cats.node, trash.node,
     h('div', { class: 'card panel set item' },
       h('p', {}, 'الحساب: ', email),
+      lastLine,
       h('div', { class: 'row wrap' }, exportBtn, h('button', { type: 'button', class: 'btn ghost', text: '⬆️ استيراد نسخة', onclick: () => file.click() }), file),
-      h('p', { class: 'muted', text: 'الاستيراد يضيف عناصر جديدة ولا يحذف أو يستبدل شيئًا موجودًا.' }),
+      h('p', { class: 'muted', text: 'الاستيراد يضيف عناصر جديدة ولا يحذف أو يستبدل شيئًا موجودًا. المخطط الأسبوعي غير مشمول بالنسخة.' }),
+      h('p', { class: 'muted' }, 'سجل الأخطاء المحلي: ', h('b', { text: String(getErrors().length) }), ' ',
+        h('button', {
+          type: 'button', class: 'link', text: 'نسخ',
+          onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(getErrors(), null, 1)); toast('تم نسخ السجل', 'ok'); } catch { toast('تعذر النسخ', 'error'); } },
+        }), ' ', h('button', { type: 'button', class: 'link', text: 'مسح', onclick: () => { clearErrors(); toast('تم المسح', 'ok'); } })),
       h('button', { type: 'button', class: 'btn danger', text: 'تسجيل الخروج', onclick: () => api.logout() })));
-  return { node, refresh: cats.refresh };
+  return { node, refresh() { cats.refresh(); trash.refresh(); } };
 }

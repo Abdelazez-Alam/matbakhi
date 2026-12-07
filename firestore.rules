@@ -16,8 +16,11 @@ service cloud.firestore {
                                        : d.createdAt == resource.data.createdAt);
     }
 
+    // حذف ناعم: deletedAt اختياري (null = غير محذوف).
+    function softDel(d) { return d.get('deletedAt', null) == null || d.deletedAt is timestamp; }
+
     function validRecipe(d) {
-      return d.keys().hasOnly(['title','category','servings','prepMin','cookMin','ingredients','steps','notes','favorite','image','createdAt','updatedAt'])
+      return d.keys().hasOnly(['title','category','servings','prepMin','cookMin','ingredients','steps','notes','favorite','image','deletedAt','createdAt','updatedAt'])
         && d.keys().hasAll(['title','category','servings','prepMin','cookMin','ingredients','steps','notes','favorite','image','createdAt','updatedAt'])
         && str(d.title, 1, 100) && str(d.category, 1, 40)
         && d.servings is int && d.servings >= 1 && d.servings <= 100
@@ -26,23 +29,34 @@ service cloud.firestore {
         && d.ingredients is list && d.ingredients.size() <= 50
         && str(d.steps, 0, 5000) && str(d.notes, 0, 2000)
         && d.favorite is bool && str(d.image, 0, 150000)
-        && stamps(d);
+        && softDel(d) && stamps(d);
     }
     function validStock(d) {
-      return d.keys().hasOnly(['name','category','qty','unit','minQty','expiry','location','notes','createdAt','updatedAt'])
+      return d.keys().hasOnly(['name','category','qty','unit','price','minQty','expiry','location','notes','deletedAt','createdAt','updatedAt'])
         && d.keys().hasAll(['name','category','qty','unit','minQty','expiry','location','notes','createdAt','updatedAt'])
         && str(d.name, 1, 100) && str(d.category, 1, 40) && str(d.unit, 1, 20)
         && d.qty is number && d.qty >= 0 && d.qty <= 1000000
         && d.minQty is number && d.minQty >= 0 && d.minQty <= 1000000
+        && d.get('price', 0) is number && d.get('price', 0) >= 0 && d.get('price', 0) <= 1000000
         && dateStr(d.expiry) && str(d.location, 0, 60) && str(d.notes, 0, 500)
-        && stamps(d);
+        && softDel(d) && stamps(d);
     }
     function validTool(d) {
-      return d.keys().hasOnly(['name','category','status','qty','location','purchaseDate','notes','createdAt','updatedAt'])
+      return d.keys().hasOnly(['name','category','status','qty','location','purchaseDate','notes','deletedAt','createdAt','updatedAt'])
         && d.keys().hasAll(['name','category','status','qty','location','purchaseDate','notes','createdAt','updatedAt'])
         && str(d.name, 1, 100) && str(d.category, 1, 40) && str(d.status, 1, 20)
         && d.qty is int && d.qty >= 0 && d.qty <= 1000
         && str(d.location, 0, 60) && dateStr(d.purchaseDate) && str(d.notes, 0, 500)
+        && softDel(d) && stamps(d);
+    }
+    function validPlan(d) {
+      return d.keys().hasOnly(['date','slot','recipeId','title','servings','done','createdAt','updatedAt'])
+        && d.keys().hasAll(['date','slot','recipeId','title','servings','done','createdAt','updatedAt'])
+        && d.date is string && d.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && d.slot in ['فطور','غداء','عشاء','وجبة خفيفة']
+        && str(d.recipeId, 0, 40) && str(d.title, 1, 100)
+        && d.servings is int && d.servings >= 1 && d.servings <= 100
+        && d.done is bool
         && stamps(d);
     }
 
@@ -76,6 +90,13 @@ service cloud.firestore {
       allow read:   if isOwner(uid);
       allow create: if isOwner(uid) && validTool(request.resource.data);
       allow update: if isOwner(uid) && validTool(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+
+    match /users/{uid}/plan/{id} {
+      allow read:   if isOwner(uid);
+      allow create: if isOwner(uid) && validPlan(request.resource.data);
+      allow update: if isOwner(uid) && validPlan(request.resource.data);
       allow delete: if isOwner(uid);
     }
 

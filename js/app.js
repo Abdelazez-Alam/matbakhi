@@ -6,9 +6,17 @@ import { $, h, clear, toast, errMsg, closeModals } from './utils.js';
 import * as store from './store.js';
 import { CATS } from './schema.js';
 import { dashboardView, listView, settingsView } from './views.js';
+import { planView, shoppingView } from './planner.js';
+import { initMonitor } from './monitor.js';
 
+initMonitor();
 const root = $('#root');
-const state = { user: null, data: { recipes: null, inventory: null, tools: null }, err: {}, cats: null, catErr: false, unsub: null };
+const emptyData = () => ({ recipes: null, inventory: null, tools: null, plan: null });
+const LIMIT0 = 300; // تحميل أولي لكل قسم، وزر «تحميل المزيد» يزيده
+const STEP = 300;
+const MAXL = 2000;
+const state = { user: null, data: emptyData(), err: {}, pending: {}, lim: {}, cats: null, catErr: false, unsub: null };
+let unsubs = {};
 let current = null;
 let raf = 0;
 
@@ -30,7 +38,17 @@ function toggleTheme() {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem('theme', t); } catch { /* تجاهل */ }
 }
-const syncOffline = () => { $('#offline').hidden = navigator.onLine; };
+function updateSync() {
+  const el = $('#sync');
+  if (!el) return;
+  const pend = Object.values(state.pending).some(Boolean);
+  const [ico, txt] = !navigator.onLine ? ['🟠', 'غير متصل'] : pend ? ['🔄', 'مزامنة…'] : ['🟢', 'متزامن'];
+  el.title = txt;
+  el.setAttribute('aria-label', txt);
+  el.firstChild.textContent = ico;
+  el.lastChild.textContent = txt;
+}
+const syncOffline = () => { $('#offline').hidden = navigator.onLine; updateSync(); };
 addEventListener('online', syncOffline);
 addEventListener('offline', syncOffline);
 syncOffline();
@@ -43,8 +61,16 @@ const settle = (p) => {
   const timeout = new Promise((r) => setTimeout(() => { late = true; r(false); }, navigator.onLine ? 4000 : 0));
   return Promise.race([guarded, timeout]);
 };
+const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
 const api = {
-  items: (n) => state.data[n],
+  items: (n) => state.data[n] && (n === 'plan' ? state.data[n] : state.data[n].filter((x) => !x.deletedAt)),
+  trash: () => ['recipes', 'inventory', 'tools']
+    .flatMap((ent) => (state.data[ent] || []).filter((x) => x.deletedAt).map((item) => ({ ent, item })))
+    .sort((a, b) => ms(b.item.deletedAt) - ms(a.item.deletedAt)),
+  hasMore: (n) => !!state.data[n] && state.data[n].length >= state.lim[n] && state.lim[n] < MAXL,
+  more(n) { state.lim[n] = Math.min(MAXL, state.lim[n] + STEP); subscribe(n); },
+  loadAll(n) { if (api.hasMore(n)) { state.lim[n] = MAXL; subscribe(n); } },
+  fetchAll: (n) => store.fetchAll(state.user.uid, n),
   cats: (n) => { const c = state.cats && state.cats[n]; return Array.isArray(c) && c.length ? c : CATS[n]; },
   catsError: () => state.catErr,
   async saveCats(lists) {
@@ -65,11 +91,30 @@ const api = {
   async patch(ent, id, partial) {
     try { await settle(store.update(state.user.uid, ent, id, partial)); } catch (e) { toast(errMsg(e), 'error'); }
   },
+  // حذف ناعم مع «تراجع»؛ المخطط يُحذف مباشرة (لا يحتاج سلة).
   async remove(ent, id) {
+    const uid = state.user.uid;
     try {
-      const done = await settle(store.remove(state.user.uid, ent, id));
-      toast(done ? 'تم الحذف' : 'حُذف محليًا، بانتظار المزامنة', 'ok');
+      if (ent === 'plan') { await settle(store.remove(uid, 'plan', id)); toast('تم الحذف', 'ok'); return; }
+      const done = await settle(store.softDelete(uid, ent, id));
+      toast(done ? 'نُقل إلى السلة' : 'نُقل إلى السلة محليًا، بانتظار المزامنة', 'ok', { text: 'تراجع', run: () => api.restore(ent, id) });
     } catch (e) { toast(errMsg(e), 'error'); }
+  },
+  async restore(ent, id) {
+    try { await settle(store.restore(state.user.uid, ent, id)); toast('تم الاسترجاع ✅', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
+  },
+  async purge(ent, id) {
+    try { await settle(store.remove(state.user.uid, ent, id)); toast('حُذف نهائيًا', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
+  },
+  async emptyTrash() {
+    try {
+      await settle(store.removeMany(state.user.uid, api.trash().map(({ ent, item }) => ({ ent, id: item.id }))));
+      toast('أُفرغت السلة', 'ok');
+    } catch (e) { toast(errMsg(e), 'error'); }
+  },
+  async cook(updates) {
+    const done = await settle(store.cook(state.user.uid, updates));
+    toast(done ? 'تم الخصم من المخزون ✅' : 'خُصم محليًا، بانتظار المزامنة', 'ok');
   },
   importMany: (rows) => {
     if (!navigator.onLine) return Promise.reject(Object.assign(new Error('offline'), { userMessage: 'الاستيراد يتطلب اتصالًا بالإنترنت' }));
@@ -80,7 +125,14 @@ const api = {
 
 function schedule() {
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => current && current.refresh());
+  raf = requestAnimationFrame(() => { updateSync(); if (current) current.refresh(); });
+}
+
+function subscribe(n) {
+  if (unsubs[n]) unsubs[n]();
+  unsubs[n] = store.subscribeEntity(state.user.uid, n, state.lim[n],
+    (name, items, pend) => { state.data[name] = items; state.pending[name] = pend; delete state.err[name]; schedule(); },
+    (name, e) => { state.err[name] = errMsg(e); schedule(); });
 }
 
 /* ---------- شاشة الإعداد الأولي ---------- */
@@ -164,9 +216,11 @@ const VIEWS = {
   recipes: () => listView('recipes', api),
   inventory: () => listView('inventory', api),
   tools: () => listView('tools', api),
+  plan: () => planView(api),
+  shopping: () => shoppingView(api),
   settings: () => settingsView(api),
 };
-const NAV = [['dash', '🏠', 'الرئيسية'], ['recipes', '🍲', 'الوصفات'], ['inventory', '🥫', 'المخزون'], ['tools', '🔪', 'الأدوات'], ['settings', '⚙️', 'الإعدادات']];
+const NAV = [['dash', '🏠', 'الرئيسية'], ['recipes', '🍲', 'الوصفات'], ['inventory', '🥫', 'المخزون'], ['plan', '📅', 'المخطط'], ['shopping', '🛒', 'التسوق'], ['tools', '🔪', 'الأدوات'], ['settings', '⚙️', 'الإعدادات']];
 let main;
 let navLinks = {};
 
@@ -181,6 +235,7 @@ function shell() {
   main = h('main', { id: 'view' });
   root.append(
     h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/dash', text: '🍳 مطبخي' }), nav,
+      h('span', { id: 'sync', class: 'sync', role: 'status' }, h('span', { class: 'dot' }), h('span', { class: 'lbl' })),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'تبديل السمة', text: '🌓', onclick: toggleTheme })),
     main);
 }
@@ -202,24 +257,25 @@ addEventListener('hashchange', () => { closeModals(); route(); });
 function start(user) {
   state.user = user;
   state.cats = null; state.catErr = false;
-  state.data = { recipes: null, inventory: null, tools: null };
+  state.data = emptyData();
+  state.pending = {};
   state.err = {};
   shell();
+  updateSync();
   route();
-  const u1 = store.subscribeAll(user.uid,
-    (n, items) => { state.data[n] = items; delete state.err[n]; schedule(); },
-    (n, e) => { state.err[n] = errMsg(e); schedule(); });
+  store.NAMES.forEach((n) => { state.lim[n] = LIMIT0; subscribe(n); });
   const u2 = store.subscribeCats(user.uid,
     (c) => { state.cats = c; state.catErr = false; schedule(); },
     () => { state.catErr = true; schedule(); });
-  state.unsub = () => { u1(); u2(); };
+  state.unsub = () => { Object.values(unsubs).forEach((u) => u()); unsubs = {}; u2(); };
 }
 
 function stop() {
   closeModals();
   if (state.unsub) state.unsub();
   state.unsub = null; state.user = null; current = null; main = null;
-  state.data = { recipes: null, inventory: null, tools: null };
+  state.data = emptyData();
+  state.pending = {};
   state.err = {};
   state.cats = null; state.catErr = false;
   authView();

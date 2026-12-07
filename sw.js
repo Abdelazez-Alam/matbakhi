@@ -1,6 +1,6 @@
-const V = 'matbakhi-v4';
+const V = 'matbakhi-v5';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/views.js', 'js/utils.js', 'js/schema.js', 'js/store.js',
-  'js/firebase.js', 'js/firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/logic.js', 'js/ui.js', 'js/planner.js', 'js/monitor.js', 'js/env.js', 'js/firebase.js', 'js/firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const SDK = ['app', 'auth', 'firestore'].map((n) => `https://www.gstatic.com/firebasejs/10.14.1/firebase-${n}.js`);
 
 self.addEventListener('install', (e) => {

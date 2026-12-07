@@ -1,0 +1,18 @@
+{
+  "name": "matbakhi",
+  "private": true,
+  "type": "module",
+  "description": "مطبخي — إدارة المطبخ (Firebase + PWA). لا حاجة لـ npm لتشغيل التطبيق نفسه؛ هذه الحزم للاختبار والفحص فقط.",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test \"tests/unit/*.test.mjs\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-matbakhi \"node --test tests/rules/rules.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "eslint": "^9.15.0",
+    "firebase": "^10.14.1",
+    "firebase-tools": "^13.29.0",
+    "globals": "^15.12.0"
+  }
+}

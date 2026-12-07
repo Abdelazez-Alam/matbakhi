@@ -1,20 +1,27 @@
 import {
   db, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot,
-  query, orderBy, limit, serverTimestamp, writeBatch, setDoc,
+  query, orderBy, limit, serverTimestamp, writeBatch, setDoc, getDocs,
 } from './firebase.js';
 
-export const NAMES = ['recipes', 'inventory', 'tools'];
+export const NAMES = ['recipes', 'inventory', 'tools', 'plan'];
 // البيانات معزولة لكل مستخدم: users/{uid}/{collection}/{docId}
 const col = (uid, n) => collection(db, 'users', uid, n);
 
-export function subscribeAll(uid, onData, onError) {
-  const unsubs = NAMES.map((n) =>
-    onSnapshot(
-      query(col(uid, n), orderBy('updatedAt', 'desc'), limit(500)),
-      (snap) => onData(n, snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))),
-      (e) => onError(n, e),
-    ));
-  return () => unsubs.forEach((u) => u());
+const toItem = (d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) });
+
+// اشتراك لقسم واحد بحد قابل للزيادة (تحميل المزيد). pending = توجد كتابات لم تُزامَن بعد.
+export const subscribeEntity = (uid, n, lim, onData, onError) =>
+  onSnapshot(
+    query(col(uid, n), orderBy('updatedAt', 'desc'), limit(lim)),
+    { includeMetadataChanges: true },
+    (snap) => onData(n, snap.docs.map(toItem), snap.metadata.hasPendingWrites),
+    (e) => onError(n, e),
+  );
+
+// قراءة كاملة لمرة واحدة (للتصدير) بلا حد صامت.
+export async function fetchAll(uid, n) {
+  const snap = await getDocs(query(col(uid, n), orderBy('updatedAt', 'desc')));
+  return snap.docs.map(toItem);
 }
 
 export const create = (uid, n, data) =>
@@ -23,7 +30,25 @@ export const create = (uid, n, data) =>
 export const update = (uid, n, id, data) =>
   updateDoc(doc(db, 'users', uid, n, id), { ...data, updatedAt: serverTimestamp() });
 
+// حذف ناعم: يبقى المستند في «السلة» مع deletedAt حتى يُسترجع أو يُحذف نهائيًا.
+export const softDelete = (uid, n, id) => update(uid, n, id, { deletedAt: serverTimestamp() });
+export const restore = (uid, n, id) => update(uid, n, id, { deletedAt: null });
 export const remove = (uid, n, id) => deleteDoc(doc(db, 'users', uid, n, id));
+
+export async function removeMany(uid, rows) {
+  for (let i = 0; i < rows.length; i += 400) {
+    const b = writeBatch(db);
+    rows.slice(i, i + 400).forEach((r) => b.delete(doc(db, 'users', uid, r.ent, r.id)));
+    await b.commit();
+  }
+}
+
+// خصم الطبخ من المخزون بدفعة ذرية (الكل أو لا شيء).
+export async function cook(uid, updates) {
+  const b = writeBatch(db);
+  updates.forEach((u) => b.update(doc(db, 'users', uid, 'inventory', u.id), { qty: u.qty, updatedAt: serverTimestamp() }));
+  await b.commit();
+}
 
 // دفعات محدودة بالعدد والحجم (حد طلب Firestore نحو 10MB).
 export async function importMany(uid, rows) {
