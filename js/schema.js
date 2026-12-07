@@ -1,4 +1,5 @@
 import { IMG_MAX } from './utils.js';
+import { parseQty, round2 } from './logic.js';
 
 export const CATS = {
   recipes: ['رئيسية', 'شوربة', 'سلطة', 'مقبلات', 'حلويات', 'مخبوزات', 'مشروبات', 'فطور', 'أخرى'],
@@ -7,6 +8,7 @@ export const CATS = {
 };
 export const UNITS = ['قطعة', 'كجم', 'جم', 'لتر', 'مل', 'علبة', 'كيس', 'حزمة', 'كوب', 'ملعقة'];
 export const STATUS = ['ممتاز', 'جيد', 'يحتاج صيانة', 'معطل'];
+export const PLAN_SLOTS = ['فطور', 'غداء', 'عشاء', 'وجبة خفيفة'];
 
 const select = (k, label, opts) => ({ k, label, t: 'select', opts, def: opts[0] });
 
@@ -33,6 +35,7 @@ export const ENT = {
       select('category', 'التصنيف', CATS.inventory),
       { k: 'qty', label: 'الكمية', t: 'num', min: 0, max: 1000000, def: 1 },
       select('unit', 'الوحدة', UNITS),
+      { k: 'price', label: 'سعر الوحدة (اختياري)', t: 'num', min: 0, max: 1000000, def: 0 },
       { k: 'minQty', label: 'حد التنبيه (أقل كمية)', t: 'num', min: 0, max: 1000000, def: 0 },
       { k: 'expiry', label: 'تاريخ الانتهاء', t: 'date' },
       { k: 'location', label: 'مكان التخزين', t: 'text', max: 60 },
@@ -112,10 +115,19 @@ export function sanitize(ent, raw) {
         const out = [];
         for (const it of arr) {
           const name = clean(it && it.name);
-          const qty = clean(it && it.qty);
           if (!name) continue;
-          if (name.length > 80 || qty.length > 30) { errors[f.k] = 'اسم المكوّن ≤ 80 والكمية ≤ 30 حرفًا'; break; }
-          out.push({ name, qty });
+          // نسخ قديمة: {name, qty} نصية ← تُحوَّل إلى كمية ووحدة وملاحظة.
+          const legacy = it && !('amount' in it) && !('unit' in it) && !('note' in it) && it.qty;
+          const src = legacy ? parseQty(clean(it.qty), UNITS) : it;
+          const amount = src.amount === '' || src.amount == null ? null : Number(src.amount);
+          const unit = clean(src.unit);
+          const note = clean(src.note);
+          const itemId = clean(it.itemId);
+          if (name.length > 80 || note.length > 30 || itemId.length > 40) { errors[f.k] = 'اسم المكوّن ≤ 80 والملاحظة ≤ 30 حرفًا'; break; }
+          if (amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > 1000000)) { errors[f.k] = 'كمية مكوّن غير صالحة'; break; }
+          if (unit && !UNITS.includes(unit)) { errors[f.k] = 'وحدة مكوّن غير صالحة'; break; }
+          const qty = [amount !== null ? String(round2(amount)) : '', unit, note].filter(Boolean).join(' ');
+          out.push({ name, amount, unit, note, itemId, qty });
         }
         if (out.length > f.max) errors[f.k] = `الحد الأقصى ${f.max} مكوّنًا`;
         data[f.k] = out;
@@ -126,4 +138,21 @@ export function sanitize(ent, raw) {
     }
   }
   return { data, errors, ok: Object.keys(errors).length === 0 };
+}
+
+// وجبة في المخطط الأسبوعي: users/{uid}/plan/{id}
+export function sanitizePlan(raw) {
+  const r = raw || {};
+  const errors = {};
+  const date = clean(r.date);
+  const slot = clean(r.slot);
+  const recipeId = clean(r.recipeId);
+  const title = clean(r.title);
+  const servings = Number(r.servings);
+  if (!validDate(date)) errors.date = 'تاريخ غير صالح';
+  if (!PLAN_SLOTS.includes(slot)) errors.slot = 'وجبة غير صالحة';
+  if (recipeId.length > 40) errors.recipeId = 'معرّف غير صالح';
+  if (!title || title.length > 100) errors.title = 'عنوان غير صالح';
+  if (!Number.isInteger(servings) || servings < 1 || servings > 100) errors.servings = 'عدد الأشخاص من 1 إلى 100';
+  return { data: { date, slot, recipeId, title, servings, done: r.done === true }, errors, ok: Object.keys(errors).length === 0 };
 }

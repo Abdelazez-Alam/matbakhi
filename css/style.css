@@ -150,3 +150,35 @@ input[type=file]{padding:.5rem}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
   .float,.blob{display:none}
 }
+
+/* مكونات منظمة، طبخ، مخطط، تسوق */
+.ing{list-style:none;padding:0}
+.ing li{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.25rem 0;border-bottom:1px dashed var(--card-b)}
+.ing-row{display:grid;grid-template-columns:2fr 1fr 1fr;gap:.4rem;padding:.5rem;border:1px dashed var(--card-b);border-radius:12px}
+.ing-row input:nth-of-type(3){grid-column:1/3}
+.ing-row .icon-btn{justify-self:end}
+.cook{display:grid;gap:.8rem}
+.cook-list{list-style:none;margin:0;padding:0}
+.cook-list li{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.45rem 0;border-bottom:1px dashed var(--card-b);flex-wrap:wrap}
+.week{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:1rem;margin-top:1rem}
+.day{padding:.8rem 1rem}
+.day.today{border-color:var(--primary);box-shadow:0 0 0 2px rgba(255,122,61,.3)}
+.meal{display:grid;gap:.3rem;padding:.5rem 0;border-bottom:1px dashed var(--card-b)}
+.meal.done{opacity:.6}
+.range{align-self:center;margin-inline-start:.5rem}
+.shop{display:grid;gap:1rem}
+.shop li.done b{text-decoration:line-through;opacity:.6}
+.shop li{flex-wrap:wrap}
+.banner{display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin-bottom:1rem;border-color:var(--warn)}
+.more{grid-column:1/-1;justify-self:center}
+.sync{display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;color:var(--muted);white-space:nowrap}
+.toast{display:flex;align-items:center;gap:.8rem}
+.toast-act{background:#fff3;border:0;color:#fff;border-radius:8px;padding:.2rem .7rem;cursor:pointer;font-weight:700}
+@media (max-width:760px){
+  .sync .lbl{display:none}
+  .tab{padding:.35rem .2rem;font-size:.62rem;min-width:0}
+  .tab .ico{font-size:1.2rem}
+  .ing-row{grid-template-columns:1fr 1fr}
+  .ing-row input:first-of-type{grid-column:1/3}
+  .ing-row input:nth-of-type(3){grid-column:1/2}
+}

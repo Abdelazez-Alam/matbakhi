@@ -41,12 +41,14 @@ export function daysUntil(s) {
   return Math.round((a - b) / 86400000);
 }
 
-export function toast(msg, type = 'info') {
+export function toast(msg, type = 'info', action) {
   const box = $('#toasts');
   if (!box) return;
-  const t = h('div', { class: `toast ${type}`, role: 'status', text: msg });
+  const t = h('div', { class: `toast ${type}`, role: 'status' }, h('span', { text: msg }));
+  const hide = () => { t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+  if (action) t.append(h('button', { type: 'button', class: 'toast-act', text: action.text, onclick: () => { hide(); action.run(); } }));
   box.append(t);
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 3500);
+  setTimeout(hide, action ? 7000 : 3500);
 }
 
 export function errMsg(err) {
