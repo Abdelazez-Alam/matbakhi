@@ -1,1 +1,13 @@
-تلالغلبلغل
+# PROJECT_STATE
+- **Overview:** «مطبخي» — تطبيق شخصي (مستخدم واحد) للوصفات والمخزون والأدوات + مخطط وجبات وقائمة تسوق وسلة محذوفات.
+- **Stack:** Vanilla JS (ES Modules) + Firebase 10.14.1 (Auth Email/Password + Firestore، خطة Spark) + PWA (`sw.js` v5). النشر GitHub Pages من `main` بلا بناء؛ npm للاختبار والفحص فقط.
+- **Collections:** `users/{uid}/{recipes,inventory,tools,plan}` + `users/{uid}/meta/categories` (تصنيفات مخصصة لكل قسم). الحقول في `js/schema.js` وتطابقها `firestore.rules`.
+- **Model:** مكونات الوصفة `{name,amount,unit,note,itemId,qty}` مرتبطة بالمخزون؛ `inventory.price` اختياري؛ حذف ناعم `deletedAt`؛ `plan` = {date,slot,recipeId,title,servings,done}.
+- **Logic:** `js/logic.js` نقي وقابل للاختبار — تحويل وحدات، طبخ/خصم ذري، تكلفة، تسوق (الهدف = ضعف حد التنبيه)، أسبوع يبدأ السبت.
+- **Routes:** `#/dash`, `#/recipes`, `#/inventory`, `#/plan`, `#/shopping`, `#/tools`, `#/settings`.
+- **Rules/Auth:** المالك فقط + قفل البريد + تحقق حقول/أنواع/أطوال + `updatedAt == request.time`. قفل `uid` معلّق. عناصر مصفوفة المكونات والتصنيفات لا تُفحص داخل القواعد (العميل فقط).
+- **Env/config:** `js/firebase-config.js` (قيم عامة). اختياري في `js/env.js`: `appCheckSiteKey` و`sentryDsn` (فارغان = معطّلان).
+- **Limits:** تحميل أولي 300/قسم + «تحميل المزيد» حتى 2000؛ التصدير قراءة كاملة؛ استيراد 50MB/1500 بدفعات؛ 30 تصنيفًا/قسم؛ المخطط خارج النسخة الاحتياطية.
+- **Quality:** `npm test` (11 اختبارًا)، `npm run test:rules` (محاكي Firestore)، `npm run lint`؛ CI على GitHub ناجح (lint + وحدات + قواعد) على آخر commits. النشر عبر Actions معطّل حتى `PAGES_DEPLOY=true`.
+- **Pending:** لا Vite (يحتاج تثبيت حزم)؛ لا نسخ احتياطي مجدول (يحتاج Blaze)؛ App Check/Sentry غير مفعّلين؛ مطابخ/أدوار متعددة وSupabase مستبعدة بقرار المالك.
+- **Milestone:** v2 مدموج في `main` (PR #3) وCI أخضر؛ المتبقي اختبار حي على Firebase الحقيقي بعد نشر القواعد.
