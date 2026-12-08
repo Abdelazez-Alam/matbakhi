@@ -1,12 +1,1 @@
-# PROJECT_STATE
-- **Overview:** «مطبخي» — تطبيق شخصي (مستخدم واحد) للوصفات والمخزون والأدوات + مخطط وجبات وقائمة تسوق.
-- **Stack:** Vanilla JS (ES Modules) + Firebase 10.14.1 (Auth Email/Password + Firestore, Spark) + PWA (sw.js v5) — نشر GitHub Pages بلا بناء. أدوات التطوير (اختبارات/lint) عبر npm فقط ولا تؤثر على التشغيل.
-- **Collections:** `users/{uid}/{recipes,inventory,tools,plan}` + `users/{uid}/meta/categories`. الحقول في `js/schema.js` وتطابقها `firestore.rules`.
-- **Model:** مكونات الوصفة منظمة `{name,amount,unit,note,itemId,qty}` وتُربط بالمخزون؛ `inventory.price` (سعر الوحدة، اختياري)؛ حذف ناعم `deletedAt` (سلة)؛ `plan` = وجبة {date,slot,recipeId,title,servings,done}.
-- **Logic (نقي وقابل للاختبار):** `js/logic.js` — تحويل وحدات، طبخ/خصم، تكلفة، قائمة تسوق (الهدف بعد الشراء = ضعف حد التنبيه)، أسبوع يبدأ السبت.
-- **Routes:** `#/dash`, `#/recipes`, `#/inventory`, `#/plan`, `#/shopping`, `#/tools`, `#/settings`.
-- **Rules/Auth:** المالك فقط + قفل البريد + تحقق حقول/أنواع/أطوال + `updatedAt == request.time`؛ قفل `uid` معلّق. عناصر مصفوفة المكونات والتصنيفات غير محققة داخل القواعد (التحقق في العميل).
-- **Env/config:** `js/firebase-config.js` (قيم عامة). اختياري في `js/env.js`: `appCheckSiteKey` (App Check) و`sentryDsn` (أخطاء) — فارغان افتراضيًا.
-- **Limits:** تحميل أولي 300 لكل قسم + «تحميل المزيد» حتى 2000؛ التصدير قراءة كاملة بلا حد؛ استيراد 50MB/1500 بدفعات؛ 30 تصنيفًا/قسم؛ المخطط غير مشمول بالنسخة الاحتياطية.
-- **Quality:** `npm test` (node:test، 11 اختبارًا)، `npm run test:rules` (محاكي Firestore + Java)، `npm run lint`، و`.github/workflows/ci.yml` (النشر عبر Actions معطّل حتى `PAGES_DEPLOY=true`).
-- **Milestone:** v2 احترافي: مكونات منظمة+طبخ+تكلفة+تسوق+مخطط+سلة+مراقبة؛ بانتظار نشر القواعد والاختبار الحي واختبارات القواعد في CI.
+تلالغلبلغل
