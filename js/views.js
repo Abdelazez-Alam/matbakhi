@@ -4,15 +4,11 @@ import { norm, matchItem, planCook, recipeCost, parseQty } from './logic.js';
 import { chip, fmtQty, fmtMoney, stateBox, skeletons, isLow } from './ui.js';
 import { cookDialog } from './planner.js';
 import { getErrors, clearErrors } from './monitor.js';
+import { prefs } from './prefs.js';
+import { backupAge, exportBackup } from './backup.js';
+import { importFlow } from './importflow.js';
 
 const STATUS_CLS = { 'ممتاز': 'ok', 'جيد': 'ok2', 'يحتاج صيانة': 'warn', 'معطل': 'bad' };
-
-// تذكير النسخ الاحتياطي (تفضيل لكل جهاز).
-const LB = 'matbakhi-last-backup';
-const markBackup = () => { try { localStorage.setItem(LB, String(Date.now())); } catch { /* تجاهل */ } };
-const backupAge = () => {
-  try { const t = Number(localStorage.getItem(LB)) || 0; return t ? Math.floor((Date.now() - t) / 86400000) : null; } catch { return null; }
-};
 
 /* ---------- نموذج الإضافة/التعديل (مبني من المخطط) ---------- */
 const catOpts = (ent, api, cur) => { const l = api.cats(ent); return cur && !l.includes(cur) ? [...l, cur] : l; };
@@ -29,7 +25,7 @@ export function openEditor(ent, item, onSave, api) {
     const cur = item ? item[f.k] : undefined;
     const isCat = f.k === 'category';
     const opts = isCat ? catOpts(ent, api, cur) : f.opts;
-    const val = cur ?? (isCat ? opts[0] : f.def) ?? '';
+    const val = cur ?? (isCat ? opts[0] : (ent === 'recipes' && f.k === 'servings' ? prefs.defaultServings : f.def)) ?? '';
     let input;
     let wrapCls = 'field';
     if (f.t === 'text' || f.t === 'date') {
@@ -175,7 +171,7 @@ function buildCard(ent, it, api, i) {
     const badges = [];
     if (isLow(it)) badges.push(chip('⚠️ كمية قليلة', 'warn'));
     if (d !== null && d < 0) badges.push(chip('⛔ منتهي', 'bad'));
-    else if (d !== null && d <= 7) badges.push(chip(`⏳ ${d} يوم`, 'warn'));
+    else if (d !== null && d <= prefs.expiryDays) badges.push(chip(`⏳ ${d} يوم`, 'warn'));
     const step = (dl) => stop(() => api.patch('inventory', it.id, { qty: Math.max(0, Math.round((it.qty + dl) * 100) / 100) }));
     c.append(h('div', { class: 'body' },
       h('h3', { text: it.name }),
@@ -274,7 +270,7 @@ export function dashboardView(api) {
       sg.append(s);
       countUp(num, n);
     });
-    const exp = inv.filter((x) => { const d = daysUntil(x.expiry); return d !== null && d <= 7; })
+    const exp = inv.filter((x) => { const d = daysUntil(x.expiry); return d !== null && d <= prefs.expiryDays; })
       .sort((a, b) => daysUntil(a.expiry) - daysUntil(b.expiry));
     const favs = r.filter((x) => x.favorite).slice(0, 6);
     const copy = h('button', {
@@ -409,54 +405,21 @@ export function settingsView(api) {
   const exportBtn = h('button', {
     type: 'button', class: 'btn primary', text: '⬇️ تصدير نسخة احتياطية (JSON)',
     onclick: async () => {
-      if (!navigator.onLine) { toast('التصدير يتطلب اتصالًا بالإنترنت', 'error'); return; }
       exportBtn.disabled = true;
-      try {
-        const out = { app: 'matbakhi', version: 2, exportedAt: new Date().toISOString() };
-        for (const ent of Object.keys(ENT)) {
-          // قراءة كاملة من الخادم (بلا حد) وتجاهل المحذوف.
-          out[ent] = (await api.fetchAll(ent)).filter((it) => !it.deletedAt).map((it) => { const o = {}; ENT[ent].fields.forEach((f) => { o[f.k] = it[f.k]; }); return o; });
-        }
-        const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })), download: `matbakhi-backup-${new Date().toISOString().slice(0, 10)}.json` });
-        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-        markBackup(); showLast();
-      } catch (e) { toast(errMsg(e), 'error'); } finally { exportBtn.disabled = false; }
-    },
-  });
-  const file = h('input', {
-    type: 'file', accept: 'application/json,.json', hidden: true,
-    onchange: async (e) => {
-      const fl = e.target.files && e.target.files[0];
-      e.target.value = '';
-      if (!fl) return;
-      if (fl.size > 50 * 1024 * 1024) { toast('الملف كبير جدًا (الحد 50MB)', 'error'); return; }
-      try {
-        const j = JSON.parse(await fl.text());
-        const rows = []; let skipped = 0;
-        for (const ent of Object.keys(ENT)) {
-          for (const raw of Array.isArray(j?.[ent]) ? j[ent] : []) {
-            const s = sanitize(ent, raw);
-            if (s.ok) rows.push({ ent, data: s.data }); else skipped++;
-          }
-        }
-        if (!rows.length) { toast('لا توجد بيانات صالحة في الملف', 'error'); return; }
-        if (rows.length > 1500) { toast('الحد الأقصى 1500 عنصر لكل استيراد', 'error'); return; }
-        if (!(await confirmBox(`سيتم إضافة ${rows.length} عنصرًا${skipped ? ` (تجاهل ${skipped} غير صالح)` : ''} إلى بياناتك. متابعة؟`, { okText: 'استيراد' }))) return;
-        await api.importMany(rows);
-        toast('تم الاستيراد ✅', 'ok');
-      } catch (err) { toast(err instanceof SyntaxError ? 'ملف JSON غير صالح' : errMsg(err), 'error'); }
+      try { await exportBackup(api); showLast(); toast('تم التصدير ✅', 'ok'); } catch (e) { toast(errMsg(e), 'error'); } finally { exportBtn.disabled = false; }
     },
   });
   const cats = catsCard(api);
   const trash = trashCard(api);
   const node = h('section', { class: 'view' },
     h('div', { class: 'view-head' }, h('h1', { text: '⚙️ الإعدادات' })),
+    h('a', { class: 'card panel set item admin-link', href: '#/admin' }, h('b', { text: '🛠 لوحة الإدارة' }), h('small', { class: 'muted', text: 'صحة البيانات، عمليات جماعية، النسخ، التشخيص، السجل، الإعدادات' })),
     cats.node, trash.node,
     h('div', { class: 'card panel set item' },
       h('p', {}, 'الحساب: ', email),
       lastLine,
-      h('div', { class: 'row wrap' }, exportBtn, h('button', { type: 'button', class: 'btn ghost', text: '⬆️ استيراد نسخة', onclick: () => file.click() }), file),
-      h('p', { class: 'muted', text: 'الاستيراد يضيف عناصر جديدة ولا يحذف أو يستبدل شيئًا موجودًا. المخطط الأسبوعي غير مشمول بالنسخة.' }),
+      h('div', { class: 'row wrap' }, exportBtn, h('button', { type: 'button', class: 'btn ghost', text: '⬆️ استيراد نسخة', onclick: () => importFlow(api) })),
+      h('p', { class: 'muted', text: 'الاستيراد يعرض معاينة أولًا، ويضيف عناصر جديدة ولا يحذف أو يستبدل شيئًا موجودًا. النسخة تشمل التصنيفات والمخطط.' }),
       h('p', { class: 'muted' }, 'سجل الأخطاء المحلي: ', h('b', { text: String(getErrors().length) }), ' ',
         h('button', {
           type: 'button', class: 'link', text: 'نسخ',

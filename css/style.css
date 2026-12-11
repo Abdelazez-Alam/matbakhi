@@ -182,3 +182,21 @@ input[type=file]{padding:.5rem}
   .ing-row input:first-of-type{grid-column:1/3}
   .ing-row input:nth-of-type(3){grid-column:1/2}
 }
+
+/* ---------- لوحة الإدارة ---------- */
+.admin-tabs{display:flex;gap:.4rem;overflow-x:auto;padding:.2rem 0 .6rem;scrollbar-width:thin}
+.admin-tabs .btn{white-space:nowrap;flex:0 0 auto}
+.admin-tabs [aria-selected=true]{background:linear-gradient(135deg,var(--primary),var(--primary2));color:#fff;border-color:transparent}
+.admin-pane{display:grid;gap:.8rem}
+.admin-link{display:grid;gap:.2rem;text-decoration:none;color:inherit}
+.issues{display:grid;gap:.6rem;margin-top:.8rem}
+.issue{display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap}
+.issue>div:first-child{display:grid;gap:.15rem;min-width:0}
+.issue.warn{border-color:var(--warn)}
+.bar{align-items:center}
+.bar input{max-width:8rem}
+.tbl{display:grid;max-height:50vh;overflow:auto}
+.trow{display:flex;align-items:center;gap:.6rem;padding:.4rem .2rem;border-bottom:1px dashed var(--card-b);cursor:pointer}
+.trow.head{font-weight:700;position:sticky;top:0;background:var(--bg2)}
+.trow small{margin-inline-start:auto}
+.imp-list{list-style:none;margin:0;padding:0;display:grid;gap:.3rem}

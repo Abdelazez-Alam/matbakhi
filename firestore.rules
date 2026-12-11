@@ -69,6 +69,36 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    // إعدادات التشغيل (لوحة الإدارة).
+    function validSettings(d) {
+      return d.keys().hasOnly(['currency','expiryDays','shopMultiplier','weekStart','defaultServings','updatedAt'])
+        && d.keys().hasAll(['currency','expiryDays','shopMultiplier','weekStart','defaultServings','updatedAt'])
+        && str(d.currency, 0, 8)
+        && d.expiryDays is int && d.expiryDays >= 1 && d.expiryDays <= 60
+        && d.shopMultiplier is number && d.shopMultiplier >= 1 && d.shopMultiplier <= 5
+        && d.weekStart in [0, 1, 6]
+        && d.defaultServings is int && d.defaultServings >= 1 && d.defaultServings <= 100
+        && d.updatedAt == request.time;
+    }
+    // سجل التدقيق: إضافة فقط (لا تعديل ولا حذف).
+    function validAudit(d) {
+      return d.keys().hasOnly(['action','ent','refId','label','at'])
+        && d.keys().hasAll(['action','ent','refId','label','at'])
+        && d.action in ['delete','restore','purge','empty_trash','cook','import','rename_category','bulk_update','bulk_delete','merge','wipe','fix']
+        && str(d.ent, 0, 20) && str(d.refId, 0, 40) && str(d.label, 0, 100)
+        && d.at == request.time;
+    }
+
+    match /users/{uid}/meta/settings {
+      allow read:   if isOwner(uid);
+      allow create, update: if isOwner(uid) && validSettings(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+    match /users/{uid}/audit/{id} {
+      allow read:   if isOwner(uid);
+      allow create: if isOwner(uid) && validAudit(request.resource.data);
+      allow update, delete: if false;
+    }
     match /users/{uid}/meta/categories {
       allow read:   if isOwner(uid);
       allow create, update: if isOwner(uid) && validCats(request.resource.data);

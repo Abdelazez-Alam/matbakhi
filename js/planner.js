@@ -2,6 +2,7 @@
 import { h, clear, openModal, confirmBox, toast, errMsg, todayStr } from './utils.js';
 import { PLAN_SLOTS, sanitizePlan } from './schema.js';
 import { planCook, deductions, shoppingList, weekStart, addDays, parseYmd } from './logic.js';
+import { prefs } from './prefs.js';
 import { chip, fmtQty, stateBox, skeletons } from './ui.js';
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -82,12 +83,12 @@ function addMealDialog(date, api) {
 }
 
 export function planView(api) {
-  let start = weekStart(todayStr());
+  let start = weekStart(todayStr(), prefs.weekStart);
   const label = h('b', { class: 'range' });
   const grid = h('div', { class: 'week' });
   const nav = h('div', { class: 'row wrap' },
     h('button', { type: 'button', class: 'btn ghost sm', text: '→ الأسبوع السابق', onclick: () => { start = addDays(start, -7); refresh(); } }),
-    h('button', { type: 'button', class: 'btn ghost sm', text: 'هذا الأسبوع', onclick: () => { start = weekStart(todayStr()); refresh(); } }),
+    h('button', { type: 'button', class: 'btn ghost sm', text: 'هذا الأسبوع', onclick: () => { start = weekStart(todayStr(), prefs.weekStart); refresh(); } }),
     h('button', { type: 'button', class: 'btn ghost sm', text: 'الأسبوع التالي ←', onclick: () => { start = addDays(start, 7); refresh(); } }), label);
   const node = h('section', { class: 'view' }, h('div', { class: 'view-head' }, h('h1', { text: '📅 مخطط الوجبات' })), nav, grid);
 
@@ -138,9 +139,9 @@ export function shoppingView(api) {
     const inv = api.items('inventory'); const recipes = api.items('recipes'); const plan = api.items('plan');
     if (api.error('inventory') || api.error('recipes')) { list.append(stateBox('⚠️', 'تعذر تحميل البيانات', api.error('inventory') || api.error('recipes'))); return; }
     if (inv === null || recipes === null) { list.append(...skeletons(3)); return; }
-    const ws = weekStart(todayStr());
+    const ws = weekStart(todayStr(), prefs.weekStart);
     const range = scope === 'low' ? {} : scope === 'next' ? { from: addDays(ws, 7), to: addDays(ws, 13) } : { from: ws, to: addDays(ws, 6) };
-    const { rows, manual } = shoppingList({ inventory: inv, recipes, plan: plan || [], ...range });
+    const { rows, manual } = shoppingList({ inventory: inv, recipes, plan: plan || [], multiplier: prefs.shopMultiplier, ...range });
     if (!rows.length && !manual.length) { list.append(stateBox('🎉', 'لا شيء تشتريه الآن', 'المخزون يغطي النواقص والوجبات المخططة')); return; }
 
     const text = () => [
