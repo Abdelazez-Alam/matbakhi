@@ -7,6 +7,7 @@ import { getErrors, clearErrors } from './monitor.js';
 import { prefs } from './prefs.js';
 import { backupAge, exportBackup } from './backup.js';
 import { importFlow } from './importflow.js';
+import { APP_VERSION, CACHE_VERSION, BUILD_DATE } from './version.js';
 
 const STATUS_CLS = { 'ممتاز': 'ok', 'جيد': 'ok2', 'يحتاج صيانة': 'warn', 'معطل': 'bad' };
 
@@ -397,6 +398,21 @@ function trashCard(api) {
 }
 
 /* ---------- الإعدادات: نسخ احتياطي/استيراد/خروج ---------- */
+// يجلب js/version.js من الخادم متجاوزًا كل كاش ويقارنه بالإصدار الجاري.
+async function checkLatest() {
+  if (!navigator.onLine) { toast('غير متصل بالإنترنت', 'error'); return; }
+  try {
+    const res = await fetch(`js/version.js?t=${Date.now()}`, { cache: 'no-store' });
+    const m = res.ok && /APP_VERSION\s*=\s*'([^']+)'/.exec(await res.text());
+    if (!m) throw new Error('bad');
+    if (m[1] === APP_VERSION) { toast(`أنت على أحدث إصدار (${APP_VERSION}) ✅`, 'ok'); return; }
+    toast(`المنشور ${m[1]} وأنت على ${APP_VERSION}`, 'info', { text: 'تحديث الآن', run: async () => {
+      try { for (const k of await caches.keys()) if (k.startsWith('matbakhi-')) await caches.delete(k); const regs = await navigator.serviceWorker.getRegistrations(); for (const r of regs) await r.unregister(); } catch { /* تجاهل */ }
+      location.reload();
+    } });
+  } catch { toast('تعذر التحقق من الإصدار المنشور', 'error'); }
+}
+
 export function settingsView(api) {
   const email = h('b', { text: api.email() });
   const lastLine = h('p', { class: 'muted' });
@@ -417,6 +433,7 @@ export function settingsView(api) {
     cats.node, trash.node,
     h('div', { class: 'card panel set item' },
       h('p', {}, 'الحساب: ', email),
+      h('p', { class: 'muted' }, 'الإصدار: ', h('b', { text: APP_VERSION }), ` • كاش ${CACHE_VERSION} • ${BUILD_DATE} `, h('button', { type: 'button', class: 'link', text: 'التحقق من تحديث', onclick: checkLatest })),
       lastLine,
       h('div', { class: 'row wrap' }, exportBtn, h('button', { type: 'button', class: 'btn ghost', text: '⬆️ استيراد نسخة', onclick: () => importFlow(api) })),
       h('p', { class: 'muted', text: 'الاستيراد يعرض معاينة أولًا، ويضيف عناصر جديدة ولا يحذف أو يستبدل شيئًا موجودًا. النسخة تشمل التصنيفات والمخطط.' }),

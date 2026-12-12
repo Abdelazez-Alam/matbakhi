@@ -8,7 +8,7 @@ import { exportBackup, backupHistory } from './backup.js';
 import { importFlow } from './importflow.js';
 import { prefs, sanitizePrefs, WEEK_STARTS } from './prefs.js';
 import { AUDIT_LABELS } from './store.js';
-import { APP_VERSION } from './version.js';
+import { APP_VERSION, CACHE_VERSION, BUILD_DATE } from './version.js';
 import { appCheckSiteKey, sentryDsn } from './env.js';
 import { getErrors } from './monitor.js';
 import { openEditor } from './views.js';
@@ -187,7 +187,7 @@ function diagPane(api) {
     let caches_ = [];
     try { caches_ = (await caches.keys()).filter((k) => k.startsWith('matbakhi-')); } catch { /* تجاهل */ }
     const rows = [
-      ['الإصدار', APP_VERSION], ['الاتصال', navigator.onLine ? 'متصل' : 'غير متصل'], ['كتابات معلقة', api.pending() ? 'نعم' : 'لا'],
+      ['الإصدار', `${APP_VERSION} (${CACHE_VERSION} • ${BUILD_DATE})`], ['الاتصال', navigator.onLine ? 'متصل' : 'غير متصل'], ['كتابات معلقة', api.pending() ? 'نعم' : 'لا'],
       ['Service Worker', navigator.serviceWorker && navigator.serviceWorker.controller ? 'يعمل' : 'غير مفعّل'], ['الكاش', caches_.join('، ') || '—'],
       ['App Check', appCheckSiteKey ? 'مفعّل' : 'معطّل'], ['Sentry', sentryDsn ? 'مفعّل' : 'معطّل'], ['أخطاء محلية', String(getErrors().length)],
     ];

@@ -9,6 +9,7 @@ import { dashboardView, listView, settingsView } from './views.js';
 import { planView, shoppingView } from './planner.js';
 import { adminView } from './admin.js';
 import { applyPrefs } from './prefs.js';
+import { APP_VERSION } from './version.js';
 import { initMonitor } from './monitor.js';
 
 initMonitor();
@@ -231,7 +232,7 @@ function authView() {
   });
 
   const form = h('form', { class: 'card glass pop auth-card', novalidate: true },
-    title, h('p', { class: 'muted', text: 'وصفاتك ومخزونك وأدواتك في مكان واحد' }),
+    title, h('p', { class: 'muted', text: 'وصفاتك ومخزونك وأدواتك في مكان واحد' }), h('small', { class: 'ver', text: `v${APP_VERSION}` }),
     h('div', { class: 'field' }, h('label', { text: 'البريد الإلكتروني' }), email),
     h('div', { class: 'field' }, h('label', { text: 'كلمة المرور' }), pass), row2, err, submit,
     h('div', { class: 'row between' }, switchBtn, reset));
@@ -280,7 +281,7 @@ function shell() {
   }));
   main = h('main', { id: 'view' });
   root.append(
-    h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/dash', text: '🍳 مطبخي' }), nav,
+    h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/dash', text: '🍳 مطبخي' }), h('small', { class: 'ver', text: `v${APP_VERSION}`, title: 'إصدار التطبيق' }), nav,
       h('span', { id: 'sync', class: 'sync', role: 'status' }, h('span', { class: 'dot' }), h('span', { class: 'lbl' })),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'تبديل السمة', text: '🌓', onclick: toggleTheme })),
     main);
@@ -341,5 +342,17 @@ else {
 }
 
 if ('serviceWorker' in navigator) {
-  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js');
+      // نسخة جديدة جاهزة: تنبيه بإعادة التحميل لتطبيقها.
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        if (w) w.addEventListener('statechange', () => {
+          if (w.state === 'installed' && navigator.serviceWorker.controller) toast('يتوفر إصدار جديد من التطبيق', 'ok', { text: 'تحديث', run: () => location.reload() });
+        });
+      });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    } catch { /* تجاهل */ }
+  });
 }
