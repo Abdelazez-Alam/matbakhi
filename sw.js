@@ -1,4 +1,4 @@
-const V = 'matbakhi-v6';
+const V = 'matbakhi-v7';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/views.js', 'js/utils.js', 'js/schema.js', 'js/store.js',
   'js/logic.js', 'js/ui.js', 'js/planner.js', 'js/monitor.js', 'js/env.js', 'js/admin.js', 'js/health.js', 'js/backup.js', 'js/importflow.js', 'js/prefs.js', 'js/version.js', 'js/firebase.js', 'js/firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const SDK = ['app', 'auth', 'firestore'].map((n) => `https://www.gstatic.com/firebasejs/10.14.1/firebase-${n}.js`);
@@ -24,7 +24,7 @@ self.addEventListener('fetch', (e) => {
     })));
     return;
   }
-  e.respondWith(fetch(r).then((res) => {
+  e.respondWith((r.mode === 'navigate' ? fetch(r) : fetch(r, { cache: 'no-cache' })).then((res) => {
     if (res.ok) { const cp = res.clone(); caches.open(V).then((c) => c.put(r, cp)); }
     return res;
   }).catch(() => caches.match(r).then((hit) => hit || (r.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
