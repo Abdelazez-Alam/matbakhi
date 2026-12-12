@@ -1,6 +1,6 @@
 import {
   db, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot,
-  query, orderBy, limit, serverTimestamp, writeBatch, setDoc, getDocs,
+  query, orderBy, limit, serverTimestamp, writeBatch, setDoc, getDoc, getDocs, terminate, clearIndexedDbPersistence,
 } from './firebase.js';
 
 export const NAMES = ['recipes', 'inventory', 'tools', 'plan'];
@@ -96,4 +96,97 @@ export async function renameCategory(uid, n, items, from, to, lists) {
     chunks[i].forEach((it) => b.update(doc(db, 'users', uid, n, it.id), { category: to, updatedAt: serverTimestamp() }));
     await b.commit();
   }
+}
+
+/* ---------- إعدادات التشغيل: users/{uid}/meta/settings ---------- */
+const setDocRef = (uid) => doc(db, 'users', uid, 'meta', 'settings');
+export const subscribeSettings = (uid, onData, onError) =>
+  onSnapshot(setDocRef(uid), (s) => onData(s.exists() ? s.data() : null), onError);
+export const saveSettings = (uid, d) =>
+  setDoc(setDocRef(uid), { ...d, updatedAt: serverTimestamp() });
+
+/* ---------- سجل التدقيق (إضافة فقط) ---------- */
+export const AUDIT_LABELS = {
+  delete: 'حذف', restore: 'استرجاع', purge: 'حذف نهائي', empty_trash: 'إفراغ السلة', cook: 'طبخ', import: 'استيراد',
+  rename_category: 'إعادة تسمية تصنيف', bulk_update: 'تعديل جماعي', bulk_delete: 'حذف جماعي', merge: 'دمج مكرر', wipe: 'مسح كل البيانات', fix: 'إصلاح',
+};
+const cut = (v, n) => String(v ?? '').replace(/[\u0000-\u001F\u007F]/g, '').slice(0, n);
+// «أطلق وانسَ»: لا يُنتظر ولا يُفشل العملية الأصلية أبدًا.
+export function audit(uid, action, ent = '', refId = '', label = '') {
+  try {
+    addDoc(col(uid, 'audit'), { action, ent: cut(ent, 20), refId: cut(refId, 40), label: cut(label, 100), at: serverTimestamp() }).catch(() => {});
+  } catch { /* تجاهل */ }
+}
+export async function fetchAudit(uid, lim = 60) {
+  const snap = await getDocs(query(col(uid, 'audit'), orderBy('at', 'desc'), limit(lim)));
+  return snap.docs.map(toItem);
+}
+
+/* ---------- عمليات الإدارة ---------- */
+// rows = [{ent, id, patch}] بدفعات ≤ 400.
+export async function bulkUpdate(uid, rows) {
+  for (let i = 0; i < rows.length; i += 400) {
+    const b = writeBatch(db);
+    rows.slice(i, i + 400).forEach((r) => b.update(doc(db, 'users', uid, r.ent, r.id), { ...r.patch, updatedAt: serverTimestamp() }));
+    await b.commit();
+  }
+}
+export const bulkSoftDelete = (uid, rows) => bulkUpdate(uid, rows.map((r) => ({ ...r, patch: { deletedAt: serverTimestamp() } })));
+
+// دمج مكرر بدفعة ذرية: تحديث المُبقى + حذف ناعم للمكررات + إعادة ربط الوصفات.
+export async function mergeItems(uid, fix) {
+  const b = writeBatch(db);
+  const t = serverTimestamp();
+  b.update(doc(db, 'users', uid, fix.ent, fix.keepId), { ...fix.patch, updatedAt: t });
+  fix.dupeIds.forEach((id) => b.update(doc(db, 'users', uid, fix.ent, id), { deletedAt: t, updatedAt: t }));
+  fix.relinks.forEach((r) => b.update(doc(db, 'users', uid, 'recipes', r.id), { ingredients: r.ingredients, updatedAt: t }));
+  await b.commit();
+}
+
+export const deleteDocById = (uid, n, id) => deleteDoc(doc(db, 'users', uid, n, id));
+
+// مسح كل البيانات (يُبقي الإعدادات وسجل التدقيق): حذف نهائي بدفعات.
+export async function wipeAll(uid) {
+  let n = 0;
+  for (const ent of NAMES) {
+    const rows = (await fetchAll(uid, ent)).map((x) => ({ ent, id: x.id }));
+    await removeMany(uid, rows);
+    n += rows.length;
+  }
+  await deleteDoc(catsDoc(uid)).catch(() => {});
+  return n;
+}
+
+// فحص القواعد: قراءة كل المسارات، وكتابة اختيارية بمستندات مؤقتة تُحذف فورًا.
+const withTimeout = (p, ms = 10000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+const T = () => serverTimestamp();
+const PROBE = {
+  recipes: () => ({ title: 'فحص', category: 'أخرى', servings: 1, prepMin: 0, cookMin: 0, ingredients: [], steps: '', notes: '', favorite: false, image: '', createdAt: T(), updatedAt: T() }),
+  inventory: () => ({ name: 'فحص', category: 'أخرى', qty: 0, unit: 'قطعة', price: 0, minQty: 0, expiry: '', location: '', notes: '', createdAt: T(), updatedAt: T() }),
+  tools: () => ({ name: 'فحص', category: 'أخرى', status: 'جيدة', qty: 1, location: '', purchaseDate: '', notes: '', createdAt: T(), updatedAt: T() }),
+  plan: () => ({ date: '2000-01-01', slot: 'غداء', recipeId: '', title: 'فحص', servings: 1, done: false, createdAt: T(), updatedAt: T() }),
+};
+export async function probeRules(uid, { write = false } = {}) {
+  const out = [];
+  const run = async (name, fn) => {
+    try { await withTimeout(fn()); out.push({ name, ok: true }); } catch (e) { out.push({ name, ok: false, err: e.code || e.message }); }
+  };
+  for (const n of [...NAMES, 'audit']) await run(`قراءة ${n}`, () => getDocs(query(col(uid, n), limit(1))));
+  await run('قراءة meta/categories', () => getDoc(catsDoc(uid)));
+  await run('قراءة meta/settings', () => getDoc(setDocRef(uid)));
+  if (write) {
+    for (const n of NAMES) {
+      await run(`كتابة ${n}`, async () => {
+        const ref = await addDoc(col(uid, n), PROBE[n]());
+        await deleteDoc(ref);
+      });
+    }
+  }
+  return out;
+}
+
+// مسح كاش Firestore المحلي (لا يُستدعى مع وجود كتابات معلقة).
+export async function clearLocalCache() {
+  await terminate(db);
+  await clearIndexedDbPersistence(db);
 }

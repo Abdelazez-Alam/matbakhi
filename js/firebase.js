@@ -44,6 +44,7 @@ export {
   updateDoc,
   deleteDoc,
   setDoc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -51,4 +52,6 @@ export {
   limit,
   serverTimestamp,
   writeBatch,
+  terminate,
+  clearIndexedDbPersistence,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';

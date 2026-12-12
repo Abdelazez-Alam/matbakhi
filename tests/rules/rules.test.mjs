@@ -75,3 +75,26 @@ test('أي مسار آخر مرفوض', async () => {
   await assertFails(setDoc(doc(owner(), 'users/u1/other/a'), { a: 1 }));
   await assertFails(setDoc(doc(owner(), 'public/a'), { a: 1 }));
 });
+
+const settings = (x = {}) => ({ currency: 'ج.م', expiryDays: 7, shopMultiplier: 2, weekStart: 6, defaultServings: 4, updatedAt: ts(), ...x });
+const aud = (x = {}) => ({ action: 'delete', ent: 'recipes', refId: 'a', label: 'أرز', at: ts(), ...x });
+
+test('الإعدادات: قيم ضمن الحدود فقط', async () => {
+  await assertSucceeds(setDoc(doc(owner(), 'users/u1/meta/settings'), settings()));
+  await assertFails(setDoc(doc(owner(), 'users/u1/meta/settings'), settings({ expiryDays: 0 })));
+  await assertFails(setDoc(doc(owner(), 'users/u1/meta/settings'), settings({ shopMultiplier: 6 })));
+  await assertFails(setDoc(doc(owner(), 'users/u1/meta/settings'), settings({ weekStart: 3 })));
+  await assertFails(setDoc(doc(owner(), 'users/u1/meta/settings'), settings({ currency: 'x'.repeat(9) })));
+  await assertFails(setDoc(doc(owner(), 'users/u1/meta/settings'), settings({ extra: 1 })));
+  await assertFails(setDoc(doc(env.authenticatedContext('u2', { email: OWNER.email }).firestore(), 'users/u1/meta/settings'), settings()));
+});
+
+test('سجل التدقيق: إضافة فقط، بلا تعديل أو حذف', async () => {
+  await assertSucceeds(setDoc(doc(owner(), 'users/u1/audit/a1'), aud()));
+  await assertFails(setDoc(doc(owner(), 'users/u1/audit/a2'), aud({ action: 'hack' })));
+  await assertFails(setDoc(doc(owner(), 'users/u1/audit/a3'), aud({ label: 'x'.repeat(101) })));
+  await assertFails(setDoc(doc(owner(), 'users/u1/audit/a4'), aud({ at: Timestamp.now() })));
+  await assertFails(updateDoc(doc(owner(), 'users/u1/audit/a1'), { label: 'عُدّل' }));
+  await assertFails(deleteDoc(doc(owner(), 'users/u1/audit/a1')));
+  await assertFails(setDoc(doc(env.authenticatedContext('u2', { email: OWNER.email }).firestore(), 'users/u1/audit/a5'), aud()));
+});

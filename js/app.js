@@ -7,6 +7,8 @@ import * as store from './store.js';
 import { CATS } from './schema.js';
 import { dashboardView, listView, settingsView } from './views.js';
 import { planView, shoppingView } from './planner.js';
+import { adminView } from './admin.js';
+import { applyPrefs } from './prefs.js';
 import { initMonitor } from './monitor.js';
 
 initMonitor();
@@ -15,7 +17,7 @@ const emptyData = () => ({ recipes: null, inventory: null, tools: null, plan: nu
 const LIMIT0 = 300; // تحميل أولي لكل قسم، وزر «تحميل المزيد» يزيده
 const STEP = 300;
 const MAXL = 2000;
-const state = { user: null, data: emptyData(), err: {}, pending: {}, lim: {}, cats: null, catErr: false, unsub: null };
+const state = { user: null, data: emptyData(), err: {}, pending: {}, lim: {}, cats: null, catErr: false, settings: null, unsub: null };
 let unsubs = {};
 let current = null;
 let raf = 0;
@@ -62,7 +64,11 @@ const settle = (p) => {
   return Promise.race([guarded, timeout]);
 };
 const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
+const TITLE = { recipes: 'title', inventory: 'name', tools: 'name', plan: 'title' };
+const labelOf = (ent, id) => { const it = (state.data[ent] || []).find((x) => x.id === id); return it ? it[TITLE[ent]] : ''; };
+const audit = (a, ent, id, label) => { if (state.user) store.audit(state.user.uid, a, ent, id, label); };
 const api = {
+  audit,
   items: (n) => state.data[n] && (n === 'plan' ? state.data[n] : state.data[n].filter((x) => !x.deletedAt)),
   trash: () => ['recipes', 'inventory', 'tools']
     .flatMap((ent) => (state.data[ent] || []).filter((x) => x.deletedAt).map((item) => ({ ent, item })))
@@ -79,6 +85,7 @@ const api = {
   },
   async renameCat(ent, from, to, lists) {
     const done = await settle(store.renameCategory(state.user.uid, ent, state.data[ent] || [], from, to, lists));
+    audit('rename_category', ent, '', `${from} ← ${to}`);
     toast(done ? 'تم التعديل ✅' : 'محفوظ محليًا، بانتظار المزامنة', 'ok');
   },
   error: (n) => state.err[n] || null,
@@ -96,24 +103,28 @@ const api = {
     const uid = state.user.uid;
     try {
       if (ent === 'plan') { await settle(store.remove(uid, 'plan', id)); toast('تم الحذف', 'ok'); return; }
+      const label = labelOf(ent, id);
       const done = await settle(store.softDelete(uid, ent, id));
+      audit('delete', ent, id, label);
       toast(done ? 'نُقل إلى السلة' : 'نُقل إلى السلة محليًا، بانتظار المزامنة', 'ok', { text: 'تراجع', run: () => api.restore(ent, id) });
     } catch (e) { toast(errMsg(e), 'error'); }
   },
   async restore(ent, id) {
-    try { await settle(store.restore(state.user.uid, ent, id)); toast('تم الاسترجاع ✅', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
+    try { await settle(store.restore(state.user.uid, ent, id)); audit('restore', ent, id, labelOf(ent, id)); toast('تم الاسترجاع ✅', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
   },
   async purge(ent, id) {
-    try { await settle(store.remove(state.user.uid, ent, id)); toast('حُذف نهائيًا', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
+    try { const label = labelOf(ent, id); await settle(store.remove(state.user.uid, ent, id)); audit('purge', ent, id, label); toast('حُذف نهائيًا', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
   },
   async emptyTrash() {
     try {
       await settle(store.removeMany(state.user.uid, api.trash().map(({ ent, item }) => ({ ent, id: item.id }))));
+      audit('empty_trash', '', '', '');
       toast('أُفرغت السلة', 'ok');
     } catch (e) { toast(errMsg(e), 'error'); }
   },
   async cook(updates) {
     const done = await settle(store.cook(state.user.uid, updates));
+    audit('cook', 'inventory', '', `${updates.length} صنف`);
     toast(done ? 'تم الخصم من المخزون ✅' : 'خُصم محليًا، بانتظار المزامنة', 'ok');
   },
   importMany: (rows) => {
@@ -121,6 +132,40 @@ const api = {
     return store.importMany(state.user.uid, rows);
   },
   logout: () => signOut(auth),
+
+  /* ---- الإدارة ---- */
+  settings: () => state.settings,
+  pending: () => Object.values(state.pending).some(Boolean),
+  async saveSettings(d) {
+    const done = await settle(store.saveSettings(state.user.uid, d));
+    toast(done ? 'تم حفظ الإعدادات ✅' : 'محفوظ محليًا، بانتظار المزامنة', 'ok');
+  },
+  fetchAudit: () => store.fetchAudit(state.user.uid),
+  async bulkUpdate(rows, label) {
+    const done = await settle(store.bulkUpdate(state.user.uid, rows));
+    audit('bulk_update', '', '', label);
+    toast(done ? `تم تعديل ${rows.length} ✅` : 'محفوظ محليًا، بانتظار المزامنة', 'ok');
+  },
+  async bulkDelete(rows) {
+    const done = await settle(store.bulkSoftDelete(state.user.uid, rows));
+    audit('bulk_delete', rows[0] ? rows[0].ent : '', '', `${rows.length} عنصر`);
+    toast(done ? `نُقل ${rows.length} إلى السلة` : 'نُقل محليًا، بانتظار المزامنة', 'ok', { text: 'السلة', run: () => { location.hash = '#/settings'; } });
+  },
+  async mergeItems(fix) {
+    const done = await settle(store.mergeItems(state.user.uid, fix));
+    audit('merge', fix.ent, fix.keepId, `${fix.dupeIds.length} مكرر`);
+    toast(done ? 'تم الدمج ✅ (المكررات في السلة)' : 'دُمج محليًا، بانتظار المزامنة', 'ok');
+  },
+  probe: (write) => store.probeRules(state.user.uid, { write }),
+  async wipeAll() {
+    const n = await store.wipeAll(state.user.uid);
+    audit('wipe', '', '', `${n} مستند`);
+    return n;
+  },
+  async clearLocalCache() {
+    if (api.pending()) throw Object.assign(new Error('pending'), { userMessage: 'توجد كتابات لم تُزامَن بعد، انتظر ثم أعد المحاولة' });
+    await store.clearLocalCache();
+  },
 };
 
 function schedule() {
@@ -219,6 +264,7 @@ const VIEWS = {
   plan: () => planView(api),
   shopping: () => shoppingView(api),
   settings: () => settingsView(api),
+  admin: () => adminView(api),
 };
 const NAV = [['dash', '🏠', 'الرئيسية'], ['recipes', '🍲', 'الوصفات'], ['inventory', '🥫', 'المخزون'], ['plan', '📅', 'المخطط'], ['shopping', '🛒', 'التسوق'], ['tools', '🔪', 'الأدوات'], ['settings', '⚙️', 'الإعدادات']];
 let main;
@@ -256,7 +302,8 @@ addEventListener('hashchange', () => { closeModals(); route(); });
 
 function start(user) {
   state.user = user;
-  state.cats = null; state.catErr = false;
+  state.cats = null; state.catErr = false; state.settings = null;
+  applyPrefs(null);
   state.data = emptyData();
   state.pending = {};
   state.err = {};
@@ -267,7 +314,10 @@ function start(user) {
   const u2 = store.subscribeCats(user.uid,
     (c) => { state.cats = c; state.catErr = false; schedule(); },
     () => { state.catErr = true; schedule(); });
-  state.unsub = () => { Object.values(unsubs).forEach((u) => u()); unsubs = {}; u2(); };
+  const u3 = store.subscribeSettings(user.uid,
+    (s) => { state.settings = s; applyPrefs(s); schedule(); },
+    () => { /* الإعدادات اختيارية: تبقى الافتراضية */ });
+  state.unsub = () => { Object.values(unsubs).forEach((u) => u()); unsubs = {}; u2(); u3(); };
 }
 
 function stop() {
@@ -277,7 +327,8 @@ function stop() {
   state.data = emptyData();
   state.pending = {};
   state.err = {};
-  state.cats = null; state.catErr = false;
+  state.cats = null; state.catErr = false; state.settings = null;
+  applyPrefs(null);
   authView();
 }
 

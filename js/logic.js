@@ -13,7 +13,8 @@ const pad = (n) => String(n).padStart(2, '0');
 export const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
-export const weekStart = (s) => { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() + 1) % 7)); return ymd(d); };
+// startDay: يوم بداية الأسبوع (6 = السبت، 0 = الأحد، 1 = الاثنين).
+export const weekStart = (s, startDay = 6) => { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() - startDay + 7) % 7)); return ymd(d); };
 
 /* ---------- الوحدات ---------- */
 const MASS = { 'جم': 1, 'كجم': 1000 };
@@ -94,8 +95,8 @@ export function recipeCost(recipe, inventory) {
 }
 
 /* ---------- قائمة التسوق ---------- */
-// الحد المستهدف بعد الشراء = ضعف حد التنبيه.
-export function shoppingList({ inventory, recipes, plan, from, to }) {
+// الحد المستهدف بعد الشراء = حد التنبيه × المضاعف (الافتراضي 2).
+export function shoppingList({ inventory, recipes, plan, from, to, multiplier = 2 }) {
   const needs = new Map();
   const manual = [];
   const byId = new Map(recipes.map((r) => [r.id, r]));
@@ -121,7 +122,7 @@ export function shoppingList({ inventory, recipes, plan, from, to }) {
     const low = isLow(item);
     if (!n && !low) continue;
     const need = n ? n.need : 0;
-    const keep = item.minQty > 0 ? item.minQty * 2 : 0;
+    const keep = item.minQty > 0 ? item.minQty * multiplier : 0;
     const buy = round2(Math.max(0, keep - (item.qty - need)));
     if (buy <= 0) continue;
     rows.push({ item, need: round2(need), buy, low, planned: !!n, from: n ? [...n.from] : [] });
